@@ -1,0 +1,8 @@
+# Render contract
+Render a generated Earth-scale planet with restrained orbital photographic exposure: deep blue oceans, legible shelf bathymetry at shallow depth, terrain shaped by plate boundary mechanisms, broken multiscale clouds, a thin atmospheric limb, and sparse clustered inhabited night lights. Continuous spherical coordinates from orbit to metres above ground. The implementation is a reduced scientific/visual model; no claim of tectonic or meteorological validation.
+
+Runtime: independent vgpu WebGPU fullscreen ray traversal, atlas sampled geology, spherical volumetric atmosphere/cloud integration. Linear light throughout, display mapping at final output. Black space, no decorative nebula or giant glow. Camera and radius in kilometres; user-facing metres near ground. No fixed FPS cap. If WebGPU is absent, show an actionable error.
+
+Official poses: orbit, limb, night, weather, surface. Official motion: 25-second logarithmic orbital descent to the seeded landing point; surface exploration with drag/wheel/WASD. Fixed seed 1847 for initial captures.
+
+Failure pre-mortem: Voronoi-looking continents (inspect natural and plate view together), uniformly noisy night lights (inspect coast adherence and empty wilderness), clouds reading as a painted shell (view from below and inside), thick neon atmosphere (compare limb angular thickness), camera clipping (sample terrain clearance through descent), stalled UI during generation (worker + visible progress), noisy/jittery shadow sampling (deterministic density), performance hidden behind resolution reduction (always show actual pixels).

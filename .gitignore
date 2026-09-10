@@ -1,0 +1,6 @@
+node_modules/
+dist/
+evidence/**/*.png
+evidence/**/*.webm
+evidence/**/*.mp4
+.DS_Store

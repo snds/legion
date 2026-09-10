@@ -1,0 +1,953 @@
+{
+  "schemaVersion": 1,
+  "entry": "/Users/snds/Projects/Legion/planet-lab/src/planet.wgsl",
+  "deps": [
+    "/Users/snds/Projects/Legion/planet-lab/src/planet.wgsl"
+  ],
+  "diagnostics": [],
+  "validation": {
+    "mode": "require",
+    "attempted": true,
+    "ok": true
+  },
+  "reflection": {
+    "bindings": [
+      {
+        "group": 0,
+        "binding": 0,
+        "name": "params",
+        "mangledName": "params",
+        "type": {
+          "kind": "identifier",
+          "name": "Params",
+          "mangledName": "_vgsl_fc2a4d36__Params"
+        },
+        "kind": "buffer",
+        "addressSpace": "uniform",
+        "struct": {
+          "name": "Params",
+          "mangledName": "_vgsl_fc2a4d36__Params",
+          "members": [
+            {
+              "name": "camera",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "forward",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "right",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "up",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "sun",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "viewport",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "options",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            },
+            {
+              "name": "weather",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              }
+            }
+          ]
+        },
+        "layout": {
+          "name": "params",
+          "mangledName": "params",
+          "addressSpace": "uniform",
+          "layoutMode": "naga-standard",
+          "type": {
+            "kind": "identifier",
+            "name": "Params",
+            "mangledName": "_vgsl_fc2a4d36__Params"
+          },
+          "align": 16,
+          "size": 128,
+          "members": [
+            {
+              "name": "camera",
+              "offset": 0,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "camera",
+                "mangledName": "camera",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "forward",
+              "offset": 16,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "forward",
+                "mangledName": "forward",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "right",
+              "offset": 32,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "right",
+                "mangledName": "right",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "up",
+              "offset": 48,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "up",
+                "mangledName": "up",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "sun",
+              "offset": 64,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "sun",
+                "mangledName": "sun",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "viewport",
+              "offset": 80,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "viewport",
+                "mangledName": "viewport",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "options",
+              "offset": 96,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "options",
+                "mangledName": "options",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            },
+            {
+              "name": "weather",
+              "offset": 112,
+              "align": 16,
+              "size": 16,
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "layout": {
+                "name": "weather",
+                "mangledName": "weather",
+                "addressSpace": "uniform",
+                "layoutMode": "naga-standard",
+                "type": {
+                  "kind": "vector",
+                  "width": 4,
+                  "element": {
+                    "kind": "scalar",
+                    "name": "f32"
+                  }
+                },
+                "align": 16,
+                "size": 16
+              }
+            }
+          ]
+        },
+        "bindingLayout": {
+          "kind": "buffer",
+          "buffer": {
+            "type": "uniform",
+            "hasDynamicOffset": false,
+            "minBindingSize": 128
+          }
+        }
+      },
+      {
+        "group": 0,
+        "binding": 1,
+        "name": "geology",
+        "mangledName": "geology",
+        "type": {
+          "kind": "texture",
+          "textureKind": "texture_2d",
+          "dimension": "2d",
+          "sampleType": {
+            "kind": "scalar",
+            "name": "f32"
+          }
+        },
+        "kind": "texture",
+        "bindingLayout": {
+          "kind": "texture",
+          "texture": {
+            "sampleType": "unfilterable-float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        }
+      },
+      {
+        "group": 0,
+        "binding": 2,
+        "name": "population",
+        "mangledName": "population",
+        "type": {
+          "kind": "texture",
+          "textureKind": "texture_2d",
+          "dimension": "2d",
+          "sampleType": {
+            "kind": "scalar",
+            "name": "f32"
+          }
+        },
+        "kind": "texture",
+        "bindingLayout": {
+          "kind": "texture",
+          "texture": {
+            "sampleType": "unfilterable-float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        }
+      },
+      {
+        "group": 0,
+        "binding": 3,
+        "name": "noiseVolume",
+        "mangledName": "noiseVolume",
+        "type": {
+          "kind": "texture",
+          "textureKind": "texture_3d",
+          "dimension": "3d",
+          "sampleType": {
+            "kind": "scalar",
+            "name": "f32"
+          }
+        },
+        "kind": "texture",
+        "bindingLayout": {
+          "kind": "texture",
+          "texture": {
+            "sampleType": "unfilterable-float",
+            "viewDimension": "3d",
+            "multisampled": false
+          }
+        }
+      },
+      {
+        "group": 0,
+        "binding": 4,
+        "name": "weatherMap",
+        "mangledName": "weatherMap",
+        "type": {
+          "kind": "texture",
+          "textureKind": "texture_2d",
+          "dimension": "2d",
+          "sampleType": {
+            "kind": "scalar",
+            "name": "f32"
+          }
+        },
+        "kind": "texture",
+        "bindingLayout": {
+          "kind": "texture",
+          "texture": {
+            "sampleType": "unfilterable-float",
+            "viewDimension": "2d",
+            "multisampled": false
+          }
+        }
+      },
+      {
+        "group": 0,
+        "binding": 5,
+        "name": "linearRepeat",
+        "mangledName": "linearRepeat",
+        "type": {
+          "kind": "sampler",
+          "comparison": false
+        },
+        "kind": "sampler",
+        "bindingLayout": {
+          "kind": "sampler",
+          "sampler": {
+            "type": "filtering"
+          }
+        }
+      }
+    ],
+    "entryPoints": [
+      {
+        "name": "main",
+        "mangledName": "main",
+        "stage": "fragment",
+        "bindings": [
+          {
+            "group": 0,
+            "binding": 0
+          },
+          {
+            "group": 0,
+            "binding": 1
+          },
+          {
+            "group": 0,
+            "binding": 2
+          },
+          {
+            "group": 0,
+            "binding": 3
+          },
+          {
+            "group": 0,
+            "binding": 4
+          },
+          {
+            "group": 0,
+            "binding": 5
+          }
+        ],
+        "samplingPairs": [
+          {
+            "texture": {
+              "group": 0,
+              "binding": 3
+            },
+            "sampler": {
+              "group": 0,
+              "binding": 5
+            },
+            "mode": "filtering"
+          },
+          {
+            "texture": {
+              "group": 0,
+              "binding": 4
+            },
+            "sampler": {
+              "group": 0,
+              "binding": 5
+            },
+            "mode": "filtering"
+          },
+          {
+            "texture": {
+              "group": 0,
+              "binding": 2
+            },
+            "sampler": {
+              "group": 0,
+              "binding": 5
+            },
+            "mode": "filtering"
+          }
+        ]
+      }
+    ],
+    "overrides": [],
+    "featuresRequired": [],
+    "aliases": [],
+    "structs": [
+      {
+        "name": "Params",
+        "mangledName": "_vgsl_fc2a4d36__Params",
+        "members": [
+          {
+            "name": "camera",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "forward",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "right",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "up",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "sun",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "viewport",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "options",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "weather",
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "AirResult",
+        "mangledName": "_vgsl_fc2a4d36__AirResult",
+        "members": [
+          {
+            "name": "light",
+            "type": {
+              "kind": "vector",
+              "width": 3,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          },
+          {
+            "name": "transmission",
+            "type": {
+              "kind": "vector",
+              "width": 3,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "hostShareableLayouts": [
+      {
+        "name": "params",
+        "mangledName": "params",
+        "addressSpace": "uniform",
+        "layoutMode": "naga-standard",
+        "type": {
+          "kind": "identifier",
+          "name": "Params",
+          "mangledName": "_vgsl_fc2a4d36__Params"
+        },
+        "align": 16,
+        "size": 128,
+        "members": [
+          {
+            "name": "camera",
+            "offset": 0,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "camera",
+              "mangledName": "camera",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "forward",
+            "offset": 16,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "forward",
+              "mangledName": "forward",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "right",
+            "offset": 32,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "right",
+              "mangledName": "right",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "up",
+            "offset": 48,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "up",
+              "mangledName": "up",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "sun",
+            "offset": 64,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "sun",
+              "mangledName": "sun",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "viewport",
+            "offset": 80,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "viewport",
+              "mangledName": "viewport",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "options",
+            "offset": 96,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "options",
+              "mangledName": "options",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          },
+          {
+            "name": "weather",
+            "offset": 112,
+            "align": 16,
+            "size": 16,
+            "type": {
+              "kind": "vector",
+              "width": 4,
+              "element": {
+                "kind": "scalar",
+                "name": "f32"
+              }
+            },
+            "layout": {
+              "name": "weather",
+              "mangledName": "weather",
+              "addressSpace": "uniform",
+              "layoutMode": "naga-standard",
+              "type": {
+                "kind": "vector",
+                "width": 4,
+                "element": {
+                  "kind": "scalar",
+                  "name": "f32"
+                }
+              },
+              "align": 16,
+              "size": 16
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "wgsl": "// vgsl-module: /Users/snds/Projects/Legion/planet-lab/src/planet.wgsl\nstruct _vgsl_fc2a4d36__Params {\n  camera: vec4f,\n  forward: vec4f,\n  right: vec4f,\n  up: vec4f,\n  sun: vec4f,\n  viewport: vec4f,\n  options: vec4f,\n  weather: vec4f,\n}\n@group(0) @binding(0) var<uniform> params: _vgsl_fc2a4d36__Params;\n@group(0) @binding(1) var geology: texture_2d<f32>;\n@group(0) @binding(2) var population: texture_2d<f32>;\n@group(0) @binding(3) var noiseVolume: texture_3d<f32>;\n@group(0) @binding(4) var weatherMap: texture_2d<f32>;\n@group(0) @binding(5) var linearRepeat: sampler;\n\nconst _vgsl_fc2a4d36__PI: f32 = 3.14159265359;\nconst _vgsl_fc2a4d36__R: f32 = 6371.0;\nconst _vgsl_fc2a4d36__BETA_R: vec3f = vec3f(0.0058, 0.0135, 0.0331);\nconst _vgsl_fc2a4d36__BETA_M: vec3f = vec3f(0.003);\nstruct _vgsl_fc2a4d36__AirResult { light:vec3f, transmission:vec3f }\n\nfn _vgsl_fc2a4d36__sphericalUV(n: vec3f) -> vec2f {\n  return vec2f(atan2(n.z,n.x)/(2.0*_vgsl_fc2a4d36__PI)+0.5, asin(clamp(n.y,-1.0,1.0))/_vgsl_fc2a4d36__PI+0.5);\n}\nfn _vgsl_fc2a4d36__atlas(n: vec3f) -> vec4f {\n  let size = vec2i(textureDimensions(geology));\n  let pixel = _vgsl_fc2a4d36__sphericalUV(n)*vec2f(size)-0.5;\n  let a = vec2i(floor(pixel)); let f = fract(pixel);\n  let x0 = ((a.x % size.x)+size.x)%size.x;\n  let x1 = (x0+1)%size.x; let y0 = clamp(a.y,0,size.y-1); let y1=clamp(a.y+1,0,size.y-1);\n  return mix(mix(textureLoad(geology,vec2i(x0,y0),0),textureLoad(geology,vec2i(x1,y0),0),f.x),mix(textureLoad(geology,vec2i(x0,y1),0),textureLoad(geology,vec2i(x1,y1),0),f.x),f.y);\n}\nfn _vgsl_fc2a4d36__noise(p:vec3f)->f32 {\n  let cell=floor(p-0.5);let f=fract(p-0.5);let eased=f*f*(3.0-2.0*f);\n  return textureSampleLevel(noiseVolume,linearRepeat,(cell+eased+0.5)/64.0,0.0).r;\n}\nfn _vgsl_fc2a4d36__detail(n:vec3f,h:f32)->f32 {\n  let p=n*_vgsl_fc2a4d36__R;\n  let land=smoothstep(0.02,0.5,h-params.options.x);\n  let relief=0.12+min(max(h,0.0),5.0)*0.16;\n  return land*(relief*((_vgsl_fc2a4d36__noise(p*0.13)-0.5)*1.1+(_vgsl_fc2a4d36__noise(p*0.53)-0.5)*0.3)+(_vgsl_fc2a4d36__noise(p*2.1)-0.5)*0.012+(_vgsl_fc2a4d36__noise(p*15.0)-0.5)*0.0012);\n}\nfn _vgsl_fc2a4d36__terrain(n:vec3f)->f32 {let h=_vgsl_fc2a4d36__atlas(n).r;return h+_vgsl_fc2a4d36__detail(n,h);}\n// The difference of radii is rationalized to preserve metre-scale clearance.\nfn _vgsl_fc2a4d36__altitude(local:vec3f)->f32 {\n  let base=_vgsl_fc2a4d36__R+params.camera.w;\n  return params.camera.w+(dot(local,local)+2.0*dot(params.camera.xyz,local))/(length(params.camera.xyz+local)+base);\n}\nfn _vgsl_fc2a4d36__sphere(rd:vec3f,level:f32)->vec2f {\n  let b=dot(params.camera.xyz,rd);\n  let c=(params.camera.w-level)*(2.0*_vgsl_fc2a4d36__R+params.camera.w+level);\n  let d=b*b-c;\n  if(d<0.0){return vec2f(1e8,-1e8);}\n  let q=sqrt(d);return vec2f(-b-q,-b+q);\n}\nfn _vgsl_fc2a4d36__traceGround(rd:vec3f)->vec2f {\n  let bounds=_vgsl_fc2a4d36__sphere(rd,12.0+params.options.x);\n  if(bounds.y<0.0 || bounds.x>bounds.y){return vec2f(-1.0,0.0);}\n  var t=max(0.0,bounds.x); var previous=t; var previousD=1.0;\n  let maxT=min(bounds.y,60000.0);\n  for(var i=0;i<180;i++){\n    let local=rd*t; let n=normalize(params.camera.xyz+local);\n    let h=max(_vgsl_fc2a4d36__terrain(n),params.options.x);\n    let d=_vgsl_fc2a4d36__altitude(local)-h;\n    let tolerance=max(0.0002,t*params.forward.w/params.viewport.y*0.35);\n    if(d<tolerance){\n      if(d<0.0 && i>0){t=mix(previous,t,previousD/(previousD-d));}\n      return vec2f(t,f32(i));\n    }\n    previous=t; previousD=d;\n    // A height field is not a signed-distance field. Expand the search along\n    // shallow rays, then refine every detected sign crossing above.\n    t+=max(max(tolerance*0.5,d*0.72),t*0.075);\n    if(t>maxT){break;}\n  }\n  return vec2f(-1.0,0.0);\n}\nfn _vgsl_fc2a4d36__cloudWeather(n:vec3f)->vec4f {\n  var uv=_vgsl_fc2a4d36__sphericalUV(n);\n  uv.x+=params.viewport.w*0.000035*(0.6+sin(n.y*7.0));\n  uv.y=clamp(uv.y,0.002,0.998);\n  return textureSampleLevel(weatherMap,linearRepeat,uv,0.0);\n}\nfn _vgsl_fc2a4d36__cloudDensity(p:vec3f)->f32 {\n  let h=length(p)-_vgsl_fc2a4d36__R-params.options.x;\n  if(h<1.2 || h>11.5){return 0.0;}\n  let n=normalize(p); let w=_vgsl_fc2a4d36__cloudWeather(n);\n  let coverage=w.r;\n  let top=mix(3.4,10.8,w.g);\n  let shape=smoothstep(1.2,1.8,h)*(1.0-smoothstep(top-1.3,top,h));\n  if(shape<=0.0 || coverage<0.1){return 0.0;}\n  let drift=vec3f(params.viewport.w*0.017,0.0,params.viewport.w*0.009);\n  let q=p*0.011+n*(h*0.9)+drift;\n  let footprint=max(0.02,params.camera.w*params.forward.w/params.viewport.y*2.0);\n  let fineWeight=1.0-smoothstep(2.0,18.0,footprint);\n  let microWeight=1.0-smoothstep(0.2,2.0,footprint);\n  let base=_vgsl_fc2a4d36__noise(q)*0.64+_vgsl_fc2a4d36__noise(q*3.03)*0.26+mix(0.5,_vgsl_fc2a4d36__noise(q*9.13),fineWeight)*0.1+(_vgsl_fc2a4d36__noise(q*96.3)-0.5)*0.07*microWeight;\n  let erosion=mix(0.5,_vgsl_fc2a4d36__noise(q*24.3),fineWeight)*0.09;\n  return max(0.0,base-(1.0-coverage)*0.91-erosion)*shape*1.2;\n}\nfn _vgsl_fc2a4d36__cloudShadow(p:vec3f)->f32 {\n  if(params.options.y<0.5){return 1.0;}\n  let n=normalize(p);let mu=dot(n,params.sun.xyz);\n  if(mu<0.02){return 1.0;}\n  let t=max(0.0,(3.0+params.options.x-(length(p)-_vgsl_fc2a4d36__R))/max(mu,0.08));\n  let cover=_vgsl_fc2a4d36__cloudDensity(p+params.sun.xyz*t);\n  return exp(-cover*4.0);\n}\nfn _vgsl_fc2a4d36__groundColor(rd:vec3f,t:f32)->vec3f {\n  let p=params.camera.xyz+rd*t;let n=normalize(p);let data=_vgsl_fc2a4d36__atlas(n);\n  let h=_vgsl_fc2a4d36__terrain(n);let depth=max(0.0,params.options.x-h);let ocean=h<params.options.x;\n  let mu=dot(n,params.sun.xyz);\n  if(params.options.w>0.5 && params.options.w<1.5){\n    let id=floor(data.a); let color=0.45+0.35*cos(vec3f(0.0,2.1,4.2)+id*2.39996);\n    let b=fract(data.a);return color*(0.3+0.7*max(mu,0.0)) + select(vec3f(0.0),vec3f(0.7,0.14,0.025),b>0.04&&b<0.16)*0.5;\n  }\n  if(params.options.w>1.5 && params.options.w<2.5){\n    let deep=mix(vec3f(0.035,0.31,0.42),vec3f(0.004,0.009,0.045),clamp(depth/8.0,0.0,1.0));\n    let land=mix(vec3f(0.17,0.3,0.13),vec3f(0.8,0.76,0.64),clamp(h/8.0,0.0,1.0));\n    let contour=pow(0.5+0.5*cos((h-params.options.x)*_vgsl_fc2a4d36__PI*4.0),28.0)*0.06;\n    return select(land,deep,ocean)+contour;\n  }\n  if(params.options.w>2.5){return mix(vec3f(0.04,0.19,0.42),vec3f(0.65,0.14,0.035),clamp((data.b+25.0)/65.0,0.0,1.0))*(0.5+data.g*0.5);}\n  let tangent=normalize(cross(n,select(vec3f(0.0,1.0,0.0),vec3f(1.0,0.0,0.0),abs(n.y)>0.95)));\n  let bitangent=cross(n,tangent);\n  let eps=max(0.006,min(2.5,t*0.0002));\n  let nA=normalize(p+tangent*eps);let nB=normalize(p+bitangent*eps);\n  let detailWeight=1.0-smoothstep(100.0,1000.0,t);\n  let a=mix(_vgsl_fc2a4d36__atlas(nA).r,_vgsl_fc2a4d36__terrain(nA),detailWeight);let b=mix(_vgsl_fc2a4d36__atlas(nB).r,_vgsl_fc2a4d36__terrain(nB),detailWeight);\n  let normalH=mix(data.r,h,detailWeight);\n  var normal=normalize(n-tangent*(a-normalH)/eps-bitangent*(b-normalH)/eps);\n  if(t<1.0){\n    let materialP=p*900.0;\n    let center=_vgsl_fc2a4d36__noise(materialP);\n    let bumpA=_vgsl_fc2a4d36__noise(materialP+tangent*0.22)-center;\n    let bumpB=_vgsl_fc2a4d36__noise(materialP+bitangent*0.22)-center;\n    normal=normalize(normal-(tangent*bumpA+bitangent*bumpB)*(1.0-smoothstep(0.05,1.0,t))*0.8);\n  }\n  var albedo=vec3f(0.0); var color=vec3f(0.0);\n  if(ocean){\n    let ripple=_vgsl_fc2a4d36__noise(p*4.0+vec3f(params.viewport.w*0.1));\n    normal=normalize(n+tangent*(ripple-0.5)*0.025);\n    // Only the first tens of metres are optically visible.\n    let shallow=exp(-depth*35.0);\n    albedo=mix(vec3f(0.003,0.012,0.027),vec3f(0.015,0.095,0.087),shallow);\n    let halfV=normalize(params.sun.xyz-rd);\n    let fresnel=0.02+0.98*pow(1.0-clamp(dot(normal,-rd),0.0,1.0),5.0);\n    let spec=pow(max(dot(normal,halfV),0.0),420.0)*12.0*fresnel*max(mu,0.0);\n    color=albedo*(max(mu,0.0)*2.3+0.02)+vec3f(1.0,0.92,0.77)*spec;\n  }else{\n    let moisture=data.g;let temp=data.b;\n    albedo=mix(vec3f(0.23,0.16,0.085),vec3f(0.027,0.067,0.035),smoothstep(0.22,0.65,moisture));\n    let rock=smoothstep(1.1,4.8,h)+clamp((1.0-dot(n,normal))*1.4,0.0,0.6);\n    albedo=mix(albedo,vec3f(0.18,0.16,0.13),clamp(rock,0.0,1.0));\n    let snow=(1.0-smoothstep(-11.0,-4.0,temp-(h-data.r)*6.5))*smoothstep(0.4,0.85,dot(n,normal));\n    albedo=mix(albedo,vec3f(0.69,0.75,0.79),snow);\n    let grain=1.0+(_vgsl_fc2a4d36__noise(p*70.0)-0.5)*0.35*(1.0-smoothstep(0.3,3.0,t));\n    albedo*=grain;\n    let shadow=_vgsl_fc2a4d36__cloudShadow(p);\n    color=albedo*(max(dot(normal,params.sun.xyz),0.0)*2.2*shadow+max(mu,0.0)*0.04);\n    if(params.options.z>0.5 && mu<0.08){\n      let light=textureSampleLevel(population,linearRepeat,_vgsl_fc2a4d36__sphericalUV(n),0.0);\n      let dayMask=1.0-smoothstep(-0.12,0.02,mu);\n      let micro=_vgsl_fc2a4d36__noise(p*9.0);let urban=max(0.15,smoothstep(0.43,0.62,micro));\n      color+=light.rgb*dayMask*urban*2.8;\n    }\n  }\n  return color;\n}\nfn _vgsl_fc2a4d36__sunTransmittance(p:vec3f)->vec3f {\n  let height=max(0.0,length(p)-_vgsl_fc2a4d36__R);let mu=dot(normalize(p),params.sun.xyz);\n  let cutoff=-sqrt(max(0.0,1.0-_vgsl_fc2a4d36__R*_vgsl_fc2a4d36__R/dot(p,p)));\n  if(mu<cutoff){return vec3f(0.0);}\n  let airMass=1.0/max(0.07,mu+0.12);\n  return exp(-(_vgsl_fc2a4d36__BETA_R*8.0*exp(-height/8.0)+_vgsl_fc2a4d36__BETA_M*1.2*exp(-height/1.2))*airMass);\n}\nfn _vgsl_fc2a4d36__integrateAir(rd:vec3f,groundT:f32)->_vgsl_fc2a4d36__AirResult {\n  let hit=_vgsl_fc2a4d36__sphere(rd,90.0+params.options.x);\n  var start=max(0.0,hit.x);let end=min(hit.y,select(60000.0,groundT,groundT>=0.0));\n  if(start>=end){return _vgsl_fc2a4d36__AirResult(vec3f(0.0),vec3f(1.0));}\n  let steps=16;let ds=(end-start)/f32(steps);\n  var transmission=vec3f(1.0);var light=vec3f(0.0);\n  let mu=dot(rd,params.sun.xyz);\n  let phaseR=3.0/(16.0*_vgsl_fc2a4d36__PI)*(1.0+mu*mu);\n  let g=0.76;let phaseM=(1.0-g*g)/(4.0*_vgsl_fc2a4d36__PI*pow(1.0+g*g-2.0*g*mu,1.5));\n  for(var i=0;i<steps;i++){\n    let distance=start+(f32(i)+0.5)*ds;\n    let local=rd*distance;let p=params.camera.xyz+local;\n    let h=max(0.0,_vgsl_fc2a4d36__altitude(local)-params.options.x);\n    let densityR=exp(-h/8.0);let densityM=exp(-h/1.2);\n    let extinction=_vgsl_fc2a4d36__BETA_R*densityR+_vgsl_fc2a4d36__BETA_M*densityM;\n    let segment=exp(-extinction*ds);\n    let scatter=(_vgsl_fc2a4d36__BETA_R*densityR*phaseR+_vgsl_fc2a4d36__BETA_M*densityM*phaseM)*_vgsl_fc2a4d36__sunTransmittance(p)*2.2;\n    light+=transmission*scatter*(1.0-segment)/max(extinction,vec3f(1e-6));\n    transmission*=segment;\n  }\n  return _vgsl_fc2a4d36__AirResult(light,transmission);\n}\nfn _vgsl_fc2a4d36__atmosphere(rd:vec3f,groundT:f32,background:vec3f)->vec3f {\n  let air=_vgsl_fc2a4d36__integrateAir(rd,groundT);\n  return background*air.transmission+air.light;\n}\nfn _vgsl_fc2a4d36__clouds(rd:vec3f,groundT:f32,background:vec3f)->vec3f {\n  if(params.options.y<0.5 || params.options.w>0.5){return background;}\n  let outer=_vgsl_fc2a4d36__sphere(rd,11.5+params.options.x);let inner=_vgsl_fc2a4d36__sphere(rd,1.2+params.options.x);\n  var begin=max(0.0,outer.x);var end=min(outer.y,select(60000.0,groundT,groundT>=0.0));\n  if(params.camera.w<1.2+params.options.x){begin=max(begin,inner.y);}\n  else if(inner.x>begin){end=min(end,inner.x);}\n  if(end<=begin){return background;}\n  let count=i32(params.viewport.z);let ds=(end-begin)/f32(count);\n  var trans=1.0;var light=vec3f(0.0);var weightedDepth=0.0;\n  let mu=dot(rd,params.sun.xyz);let phase=0.6+pow(max(mu,0.0),8.0)*2.0;\n  for(var i=0;i<64;i++){\n    if(i>=count || trans<0.012){break;}\n    let t=begin+(f32(i)+0.5)*ds;let p=params.camera.xyz+rd*t;\n    let density=_vgsl_fc2a4d36__cloudDensity(p);\n    if(density>0.001){\n      let shadow=_vgsl_fc2a4d36__cloudDensity(p+params.sun.xyz*1.8)*3.5;\n      let sunT=_vgsl_fc2a4d36__sunTransmittance(p);\n      let h=length(p)-_vgsl_fc2a4d36__R;\n      let indirect=vec3f(0.18,0.24,0.32)*max(dot(normalize(p),params.sun.xyz)+0.15,0.0);\n      var incoming=vec3f(1.0,0.96,0.9)*sunT*exp(-shadow*0.95)*phase*1.55+indirect;\n      // Localized convective pulses are inside the scattering volume.\n      let weather=_vgsl_fc2a4d36__cloudWeather(normalize(p));\n      let cell=floor(p/95.0);let phaseCell=fract(sin(dot(cell,vec3f(13.1,47.7,29.3)))*431.43);\n      let tick=fract(params.viewport.w*0.17+phaseCell);\n      let pulse=exp(-pow((tick-0.025)*160.0,2.0))+0.4*exp(-pow((tick-0.05)*230.0,2.0));\n      let lightning=pulse*smoothstep(0.69,0.9,weather.g)*smoothstep(0.65,0.95,phaseCell)*(1.0-smoothstep(5.0,9.0,h));\n      incoming+=vec3f(0.5,0.65,1.0)*lightning*4.0;\n      let absorbed=1.0-exp(-density*ds*1.35);\n      weightedDepth+=trans*absorbed*t;\n      light+=trans*absorbed*incoming;trans*=1.0-absorbed;\n    }\n  }\n  if(trans>0.9999){return background;}\n  let cloudDepth=weightedDepth/(1.0-trans);\n  let foreground=_vgsl_fc2a4d36__integrateAir(rd,cloudDepth);\n  return max(vec3f(0.0),background-foreground.light)*trans+foreground.light+light*foreground.transmission;\n}\nfn _vgsl_fc2a4d36__film(c:vec3f)->vec3f {\n  let x=max(c,vec3f(0.0));\n  let mapped=(x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);\n  return pow(clamp(mapped,vec3f(0.0),vec3f(1.0)),vec3f(1.0/2.2));\n}\n@fragment fn main(@location(0) uv:vec2f)->@location(0) vec4f {\n  let xy=(uv*2.0-1.0)*vec2f(params.viewport.x/params.viewport.y,-1.0);\n  let rd=normalize(params.forward.xyz+params.right.xyz*xy.x*params.forward.w+params.up.xyz*xy.y*params.forward.w);\n  let ground=_vgsl_fc2a4d36__traceGround(rd);\n  if(params.weather.w>0.5 && ground.x>=0.0){\n    let n=normalize(params.camera.xyz+rd*ground.x);\n    return vec4f(vec3f(dot(n,params.sun.xyz)*0.5+0.5),1.0);\n  }\n  var color=vec3f(0.00008,0.00010,0.00015);\n  if(ground.x>=0.0){color=_vgsl_fc2a4d36__groundColor(rd,ground.x);}\n  color=_vgsl_fc2a4d36__atmosphere(rd,ground.x,color);\n  color=_vgsl_fc2a4d36__clouds(rd,ground.x,color);\n  return vec4f(_vgsl_fc2a4d36__film(color*params.sun.w),1.0);\n}\n"
+}
