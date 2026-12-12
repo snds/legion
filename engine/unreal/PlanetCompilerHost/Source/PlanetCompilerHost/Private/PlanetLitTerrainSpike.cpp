@@ -180,6 +180,7 @@ void RunSpike(const TArray<FString>& Args)
     //   plainspawn  spawn the spike and sun as ordinary actors (not temporary editor actors)
     //   noatmosun   the sun is not the atmosphere's sun light
     //   nosky / noskylight / nocloud   leave out the Sky Atmosphere, sky light or clouds
+//   sunyaw=<deg>  sun travel direction relative to the view (default 150)
     TSet<FString> Opt;
     for (int32 I = 6; I < Args.Num(); ++I) Opt.Add(Args[I].ToLower());
     const bool bLevelSun = Opt.Contains(TEXT("levelsun"));
@@ -361,10 +362,16 @@ void RunSpike(const TArray<FString>& Args)
     // Camera: 6 km south-west of the peak, 150 m above its summit, looking across the range
     // towards it (the patch's highest point, so the eye clears all nearby ground).
     const FVector3d Eye = PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0);
-    // Sun ahead of the camera and 60 degrees to its right, so ridges cast their shadows
-    // towards and across the view (a sun behind the camera hides every cast shadow).
+    // A directional light's yaw is the way its light travels, so shadows fall that way. Default
+    // 150: the sun stands ahead of the camera, 30 degrees right of the view, and shadows run
+    // back towards the eye inside the frame. The first runs used 120: shadows were drawn but
+    // ran out of the frame to the right, so the spike's own view showed almost none.
+    // Option sunyaw=<degrees> sets the offset from the view direction (0 = sun behind the eye).
+    double SunYawOffset = 150.0;
+    for (const FString& O : Opt)
+        if (O.StartsWith(TEXT("sunyaw="))) SunYawOffset = FCString::Atod(*O.Mid(7));
     const double ViewYaw = (PeakLocal - Eye).Rotation().Yaw;
-    SunActor->SetActorRotation(FRotator(-SunElevation, ViewYaw + 180.0 - 60.0, 0.0));
+    SunActor->SetActorRotation(FRotator(-SunElevation, ViewYaw + SunYawOffset, 0.0));
     // Shadow probe (7th argument "probe"): a 300 m square, 3 km tall pillar halfway along the
     // view, standing on the terrain's peak height. If the terrain receives sun shadows, the
     // pillar's shadow must lie across it; if it does not, shadows never reach the terrain.
