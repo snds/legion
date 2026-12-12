@@ -1,0 +1,1066 @@
+{
+  "date": "2026-09-10T03:28:58.465Z",
+  "browser": "151.0.7922.34",
+  "hardware": "Apple M3 Max, 30 GPU cores",
+  "viewport": [
+    1920,
+    1080
+  ],
+  "poses": [
+    {
+      "seed": "1847",
+      "pose": "orbit",
+      "mode": "natural",
+      "altitude": 19000,
+      "clearance": 18995.291694521435,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "orbit",
+      "frameMs": 8.299999952316284,
+      "p95": 9.700000047683716,
+      "p99": 10.100000143051147,
+      "fps": 120.48192840301519,
+      "gpuMs": 6.266445999999999,
+      "gpuP95": 7.600718,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0,
+      "weatherSteps": 0,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 429,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "limb",
+      "mode": "natural",
+      "altitude": 450,
+      "clearance": 445.29169452143475,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "limb",
+      "frameMs": 8.299999952316284,
+      "p95": 9.900000095367432,
+      "p99": 10.299999952316284,
+      "fps": 120.48192840301519,
+      "gpuMs": 3.311241,
+      "gpuP95": 5.054548,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0,
+      "weatherSteps": 0,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 428,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "night",
+      "mode": "natural",
+      "altitude": 10500,
+      "clearance": 10495.291694521435,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "night",
+      "frameMs": 11.799999952316284,
+      "p95": 21.299999952316284,
+      "p99": 22.200000047683716,
+      "fps": 84.74576305432143,
+      "gpuMs": 12.552474,
+      "gpuP95": 21.561754999999998,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0,
+      "weatherSteps": 0,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 311,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "weather",
+      "mode": "natural",
+      "altitude": 20,
+      "clearance": 15.291694521434724,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "weather",
+      "frameMs": 8.299999952316284,
+      "p95": 10,
+      "p99": 10.299999952316284,
+      "fps": 120.48192840301519,
+      "gpuMs": 3.8155249999999996,
+      "gpuP95": 4.806426,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0,
+      "weatherSteps": 0,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 429,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "surface",
+      "mode": "natural",
+      "altitude": 4.716305478565275,
+      "clearance": 0.008000000000000007,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "surface",
+      "frameMs": 9.899999856948853,
+      "p95": 17.90000009536743,
+      "p99": 19.299999952316284,
+      "fps": 101.01010246965768,
+      "gpuMs": 10.874459,
+      "gpuP95": 18.944253,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0,
+      "weatherSteps": 0,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 367,
+      "errors": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "Inhabited switch removes visible night emission",
+      "passed": true,
+      "changedPixels": 15242,
+      "brighterWithInhabitants": 15242
+    },
+    {
+      "name": "Recorded descent maintains at least 2m ground clearance",
+      "passed": true,
+      "minimumClearanceMetres": 8.000000000000007
+    },
+    {
+      "name": "Recorded descent ends at 8m ground clearance",
+      "passed": true
+    },
+    {
+      "name": "Weather advanced during insertion",
+      "passed": true
+    },
+    {
+      "name": "A different seed changes the generated geology",
+      "passed": true
+    },
+    {
+      "name": "Regenerating the original seed restores sampled geology",
+      "passed": true
+    },
+    {
+      "name": "Mobile viewport has no horizontal overflow",
+      "passed": true
+    }
+  ],
+  "descent": [
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 19004.442228208965,
+      "clearance": 18999.7339227304,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 9.300000190734863,
+      "p95": 38,
+      "p99": 38,
+      "fps": 107.52687951514788,
+      "gpuMs": 8.291248,
+      "gpuP95": 8.291248,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0,
+      "weatherSteps": 0,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 3,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 17437.515018048838,
+      "clearance": 17432.806712570273,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.299999952316284,
+      "p95": 10.099999904632568,
+      "p99": 38,
+      "fps": 120.48192840301519,
+      "gpuMs": 7.376844999999999,
+      "gpuP95": 12.419145,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0.2,
+      "weatherSteps": 1,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 132,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 14087.51968504102,
+      "clearance": 14082.811379562454,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.400000095367432,
+      "p95": 11.900000095367432,
+      "p99": 18.5,
+      "fps": 119.04761769603982,
+      "gpuMs": 7.936420999999999,
+      "gpuP95": 16.142295,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0.4,
+      "weatherSteps": 2,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 242,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 10093.626505535227,
+      "clearance": 10088.918200056662,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.400000095367432,
+      "p95": 15.600000143051147,
+      "p99": 23.299999952316284,
+      "fps": 119.04761769603982,
+      "gpuMs": 11.663238999999999,
+      "gpuP95": 19.445702999999998,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0.6000000000000001,
+      "weatherSteps": 3,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 330,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 6522.802153487192,
+      "clearance": 6518.093848008627,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.899999856948853,
+      "p95": 17.899999856948853,
+      "p99": 24.200000047683716,
+      "fps": 112.35955236777112,
+      "gpuMs": 13.929038,
+      "gpuP95": 21.053095,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 0.8,
+      "weatherSteps": 4,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 404,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 3261.534761255806,
+      "clearance": 3256.826455777241,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 9.200000047683716,
+      "p95": 23.200000047683716,
+      "p99": 29.90000009536743,
+      "fps": 108.69565161054211,
+      "gpuMs": 14.929438999999999,
+      "gpuP95": 24.727539,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 1,
+      "weatherSteps": 5,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 480,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 1728.7776466925784,
+      "clearance": 1724.069341214013,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 10.100000143051147,
+      "p95": 23.200000047683716,
+      "p99": 29.90000009536743,
+      "fps": 99.00989958777429,
+      "gpuMs": 17.016697999999998,
+      "gpuP95": 24.727539,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 1.2,
+      "weatherSteps": 6,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 559,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 854.1272838192538,
+      "clearance": 849.4189783406885,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 10.400000095367432,
+      "p95": 22.299999952316284,
+      "p99": 28,
+      "fps": 96.15384527212065,
+      "gpuMs": 7.3104309999999995,
+      "gpuP95": 24.054216,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 1.4,
+      "weatherSteps": 7,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 398.6861431467201,
+      "clearance": 393.97783766815485,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 10.400000095367432,
+      "p95": 22.299999952316284,
+      "p99": 28,
+      "fps": 96.15384527212065,
+      "gpuMs": 5.501916,
+      "gpuP95": 23.249854,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 1.5999999999999999,
+      "weatherSteps": 8,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 148.3320961746469,
+      "clearance": 143.6237906960816,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.5,
+      "p95": 20.90000009536743,
+      "p99": 28,
+      "fps": 117.6470588235294,
+      "gpuMs": 5.4133759999999995,
+      "gpuP95": 23.249854,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 1.7999999999999998,
+      "weatherSteps": 9,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 65.6770546512351,
+      "clearance": 60.968749172669824,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.399999856948853,
+      "p95": 16.59999990463257,
+      "p99": 25.699999809265137,
+      "fps": 119.04762107498796,
+      "gpuMs": 5.733079,
+      "gpuP95": 23.249854,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 1.9999999999999998,
+      "weatherSteps": 10,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 30.242686133645048,
+      "clearance": 25.534380655079772,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.299999952316284,
+      "p95": 11.399999856948853,
+      "p99": 16.09999990463257,
+      "fps": 120.48192840301519,
+      "gpuMs": 5.504624,
+      "gpuP95": 15.541972,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 2.1999999999999997,
+      "weatherSteps": 11,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 15.234238851827484,
+      "clearance": 10.525933373262209,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.299999952316284,
+      "p95": 9.199999809265137,
+      "p99": 10.299999952316284,
+      "fps": 120.48192840301519,
+      "gpuMs": 6.0063249999999995,
+      "gpuP95": 6.990768,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 2.4,
+      "weatherSteps": 12,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 7.95767854721031,
+      "clearance": 3.2493730686450357,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.299999952316284,
+      "p95": 9,
+      "p99": 10.299999952316284,
+      "fps": 120.48192840301519,
+      "gpuMs": 6.385028,
+      "gpuP95": 6.464318,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 2.6,
+      "weatherSteps": 13,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 6.076208024775758,
+      "clearance": 1.367902546210483,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.299999952316284,
+      "p95": 9,
+      "p99": 10.299999952316284,
+      "fps": 120.48192840301519,
+      "gpuMs": 7.1020579999999995,
+      "gpuP95": 6.9927269999999995,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 2.8000000000000003,
+      "weatherSteps": 14,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 5.303595495187378,
+      "clearance": 0.5952900166221031,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.299999952316284,
+      "p95": 9.400000095367432,
+      "p99": 12.5,
+      "fps": 120.48192840301519,
+      "gpuMs": 8.103793,
+      "gpuP95": 7.827255,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 3.0000000000000004,
+      "weatherSteps": 15,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.909414933939828,
+      "clearance": 0.20110945537455294,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.300000190734863,
+      "p95": 10.699999809265137,
+      "p99": 17.100000143051147,
+      "fps": 120.48192494215621,
+      "gpuMs": 18.30172,
+      "gpuP95": 12.591016,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 3.2000000000000006,
+      "weatherSteps": 16,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.8063563748586775,
+      "clearance": 0.0980508962934028,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.399999856948853,
+      "p95": 14.700000047683716,
+      "p99": 18.59999990463257,
+      "fps": 119.04762107498796,
+      "gpuMs": 18.948211,
+      "gpuP95": 17.470191,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 3.400000000000001,
+      "weatherSteps": 17,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.759753089028715,
+      "clearance": 0.05144761046344026,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 8.400000095367432,
+      "p95": 15.100000143051147,
+      "p99": 19,
+      "fps": 119.04761769603982,
+      "gpuMs": 9.389607,
+      "gpuP95": 18.367136,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 3.600000000000001,
+      "weatherSteps": 18,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.73293797107577,
+      "clearance": 0.02463249251049504,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 9.099999904632568,
+      "p95": 16.600000143051147,
+      "p99": 19.90000009536743,
+      "fps": 109.8901110417514,
+      "gpuMs": 10.412882999999999,
+      "gpuP95": 19.173372999999998,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 3.800000000000001,
+      "weatherSteps": 19,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.724037445237655,
+      "clearance": 0.015731966672380082,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 9.900000095367432,
+      "p95": 18.09999990463257,
+      "p99": 22,
+      "fps": 101.01010003706325,
+      "gpuMs": 10.788917999999999,
+      "gpuP95": 20.012902,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 4.000000000000001,
+      "weatherSteps": 20,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.7186044060711785,
+      "clearance": 0.010298927505903777,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 10.5,
+      "p95": 19.09999990463257,
+      "p99": 24.09999990463257,
+      "fps": 95.23809523809524,
+      "gpuMs": 11.702071,
+      "gpuP95": 20.754599,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 4.400000000000001,
+      "weatherSteps": 22,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "descent",
+      "mode": "natural",
+      "altitude": 4.716792911546964,
+      "clearance": 0.008487432981689302,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "descent",
+      "frameMs": 11,
+      "p95": 19.600000143051147,
+      "p99": 24.100000143051147,
+      "fps": 90.9090909090909,
+      "gpuMs": 12.287813,
+      "gpuP95": 21.270051,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 4.600000000000001,
+      "weatherSteps": 23,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "surface",
+      "mode": "natural",
+      "altitude": 4.716305478565275,
+      "clearance": 0.008000000000000007,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "surface",
+      "frameMs": 11.399999856948853,
+      "p95": 20.200000047683716,
+      "p99": 28.100000143051147,
+      "fps": 87.71929934634618,
+      "gpuMs": 11.510741,
+      "gpuP95": 22.089997,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 4.800000000000002,
+      "weatherSteps": 24,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "surface",
+      "mode": "natural",
+      "altitude": 4.716305478565275,
+      "clearance": 0.008000000000000007,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "surface",
+      "frameMs": 11.700000047683716,
+      "p95": 20.299999952316284,
+      "p99": 28.100000143051147,
+      "fps": 85.47008512174946,
+      "gpuMs": 12.767805,
+      "gpuP95": 22.715654,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 5.000000000000002,
+      "weatherSteps": 25,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    },
+    {
+      "seed": "1847",
+      "pose": "surface",
+      "mode": "natural",
+      "altitude": 4.716305478565275,
+      "clearance": 0.008000000000000007,
+      "lat": -0.08436894333371027,
+      "lon": 2.658388705405816,
+      "phase": "surface",
+      "frameMs": 12.099999904632568,
+      "p95": 20.600000143051147,
+      "p99": 28.100000143051147,
+      "fps": 82.64462875054595,
+      "gpuMs": 10.661588,
+      "gpuP95": 23.004898999999998,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "quality": "high",
+      "weatherHours": 5.200000000000002,
+      "weatherSteps": 26,
+      "adapter": {
+        "vendor": "apple",
+        "architecture": "metal-3",
+        "device": "",
+        "description": ""
+      },
+      "sampleCount": 600,
+      "errors": []
+    }
+  ],
+  "errors": [],
+  "descentSummary": {
+    "seed": "1847",
+    "pose": "surface",
+    "mode": "natural",
+    "altitude": 4.716305478565275,
+    "clearance": 0.008000000000000007,
+    "lat": -0.08436894333371027,
+    "lon": 2.658388705405816,
+    "phase": "surface",
+    "frameMs": 12.099999904632568,
+    "p95": 20.700000047683716,
+    "p99": 38.40000009536743,
+    "fps": 82.64462875054595,
+    "gpuMs": 20.134943,
+    "gpuP95": 23.041023,
+    "resolution": [
+      1920,
+      1080
+    ],
+    "quality": "high",
+    "weatherHours": 5.200000000000002,
+    "weatherSteps": 26,
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "device": "",
+      "description": ""
+    },
+    "sampleCount": 600,
+    "errors": []
+  },
+  "generation": {
+    "seed": "1847",
+    "sample": [
+      -6.0018486976623535,
+      1,
+      -24.09727668762207,
+      17,
+      -6.002050876617432,
+      1,
+      -24.097370147705078,
+      17,
+      -6.002253532409668,
+      1,
+      -24.09746551513672,
+      17,
+      -6.002457141876221,
+      1,
+      -24.09756088256836,
+      17,
+      -6.00266170501709,
+      1,
+      -24.09765625,
+      17
+    ],
+    "generationMs": 1988.7999999523163,
+    "atlasMiB": 40
+  }
+}

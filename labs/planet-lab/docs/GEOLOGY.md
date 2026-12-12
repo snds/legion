@@ -1,0 +1,59 @@
+# Generated geology: what is constrained and what is approximate
+
+This implementation constructs a plausible terrestrial macro world from a seed. It does **not** simulate mantle convection, integrate plate motions through geological time, conserve lithospheric mass, or reconstruct a geologic history. Calling it a validated tectonic simulator would be inaccurate. It is an inspectable kinematic prototype with physically meaningful motion signs and units.
+
+## Coordinate and data contract
+
+`generateWorld({seed,width=1024,height=512,plateCount=18})` in `src/world.js` returns two equirectangular atlases, plate metadata, a temperate coastal landing coordinate, and numerical statistics. It has no dependencies and works in Node or a browser worker.
+
+Pixels are sampled at their centres. Longitude runs west to east from −π to π; latitude runs south to north from −π/2 to π/2. Direction is `[cos(lat)cos(lon), sin(lat), cos(lat)sin(lon)]`. The mean radius is 6,371 km.
+
+**Current browser integration:** the pure function still defaults to 1024 × 512, but `main.js` requests 2048 × 1024: 40 MiB across the two returned atlases and approximately 19.5 km equatorial spacing. The [final browser report](../evidence/final/report.json) records 2,937.4 ms generation for seed 1847. The application then uses `chooseLanding` to replace the generator's temperate coastal candidate with a scored highland viewpoint; the displayed landing is therefore not necessarily the generator's default candidate.
+
+| Atlas channel | Meaning |
+|---|---|
+| Float R | Elevation in kilometres relative to the original sea level |
+| Float G | Climatological moisture index, 0–1 |
+| Float B | Annual mean temperature proxy, °C |
+| Float A | Integer plate ID plus 0.1 convergent, 0.2 divergent or 0.3 transform within 150 km of a boundary; no fraction in interiors |
+| Byte RGBA | Warm emitted settlement light and habitation intensity; all four channels zero on original ocean pixels |
+
+`sampleWorld(world,lat,lon)` bilinearly interpolates physical channels, selects plate categories from the nearest pixel, and wraps longitude. `depthKm` is exactly `max(0, -elevation)` at the original sea level. The renderer is responsible for clipping lights and computing water depth against any subsequently changed sea level.
+
+`world-worker.js` accepts either options directly or `{options,requestId}`. It replies with `{type:'world',world,requestId}` and transfers both atlas buffers. Errors reply with `{type:'error',message,requestId}`.
+
+## Tectonic constraints
+
+Plates start from evenly distributed, seeded spherical centres. A small continuous spherical domain deformation makes plate edges irregular. Plate membership comes from the maximum centre score in that deformed domain. Tangent normals come from the numerical gradient of the **deformed score difference**, rather than assuming the undeformed polygon normal.
+
+Each plate has an Euler angular velocity in radians per million years. At a surface direction `r`, velocity is `omega × r`. For a boundary normal pointing from plate A to B, opening is `(vB − vA) · normal`. Negative opening is convergence; positive opening is divergence. A boundary is labelled transform when normal motion is small relative to its tangential motion. Units convert to cm/year through the planet radius. The public `classifyBoundary` helper has analytical fixtures for all three cases.
+
+Relief depends continuously on the opening rate, including oblique compression in regions labelled transform. Convergence forms broad uplift plus narrower fold belts on land. Oceanic convergence forms a trench and, on the chosen overriding side, an arc roughly 140 km behind it. The overriding-side rule uses continental coverage and an initial ocean-age proxy. Divergence lowers continental rift axes and supplies young oceanic ridge sources. These relationships follow the process distinctions described by [USGS](https://pubs.usgs.gov/pdf/planet.pdf).
+
+The model does not calculate slab dip, stress, rheology, isostatic balance, crustal thickness, fault displacement, erosion, sediment transport, river routing, or time-dependent uplift. Mountain cross sections are tunable kernels; the arc distance is an illustrative default. Triple junctions are implicit partition intersections, not solved kinematic junctions. The deformation itself is an artistic construction rather than the outcome of deformation history.
+
+## Continents and bathymetry
+
+Coastlines come from five octaves of seeded 3D noise evaluated on directions, independently of plate polygons. A cosine-weighted threshold initially allocates about one third of the sphere to continental land. Plate metadata records the resulting continental fraction and marks plates as oceanic, mixed, or continental. Arc uplift and continental rifts can subsequently change the actual land fraction. No Earth map or other photographic geography is imported.
+
+This independent continental field is a substantial limitation: continents are **not** generated by accretion, collision, breakup, or crustal evolution. It prevents polygon coastlines but does not establish a causal geologic history.
+
+A wrapped distance transform using the latitude-dependent spherical metric supplies coast and ridge distances. Shelves blend from shallow water to deep basins over approximately 55–230 km. This is a fast chamfer approximation, not an exact geodesic solution, and ridge distance may cross other plate interiors.
+
+Cooling age is distance from a generated divergent ridge divided by the world's mean generated half-spreading rate. Using one mean rate preserves continuity where ridge influences meet. It is not an advected crust-age reconstruction. Young-crust depth follows `2.6 + 0.33 sqrt(ageMyr)` km through 70 Myr, then smoothly approaches a 6.3 km old-crust limit. The square-root relationship and the failure of unconstrained half-space cooling for older crust are motivated by [Parsons & Sclater (1977)](https://topex.ucsd.edu/geodynamics/parsons_sclater77.pdf). The coefficients and transition here are a simplified construction, not a fit to the paper's data.
+
+Final elevation is bounded at −10.95 to +8.85 km. Those bounds prevent runaway kernel overlap; they are not predictions of maximum trench or summit depth. At the default atlas size a pixel spans about **39 km at the equator**. This is macro geography. Metre-scale geological detail, erosion networks, sediment layers and local material structure are absent from this atlas; any renderer detail below that scale must be separately identified as procedural detail.
+
+## Climate and habitation
+
+Temperature combines a latitude curve, a 6.5 °C/km land lapse rate and a broad regional variation. Moisture combines equatorial and midlatitude wet belts, subtropical dryness, local ocean fetch, and six upwind terrain samples. Higher upstream terrain reduces lee-side moisture, following the qualitative [NOAA windward/leeward distinction](https://oceanservice.noaa.gov/facts/windward-leeward.html). Moisture is an index rather than rainfall in millimetres. This does not model ocean currents, seasons, snow mass balance, monsoons or a global circulation system. Weather animation is owned by the separate renderer.
+
+Habitation is explicit geography: approximately 105 metropolitan seeds, smaller nearby settlements, and short connections between nearby centres. Placement favours lower, temperate, moist coastal terrain. A broad regional factor creates inhabited and sparse regions. Every emission stamp rejects ocean, high terrain and extreme cold. Connections are rejected if their sampled path crosses water or high terrain, and the remaining light strips have dark gaps. They are a morphology heuristic, not a transport, economy, demographic or historical simulation. An atlas pixel may represent an entire metropolitan region; it does not resolve streets.
+
+## Verification and observed corrections
+
+`node --test tests/world.test.js` verifies analytical motion signs; byte-for-byte reproducibility of elevation, climate, plate metadata and lights; geography changes between seeds; finite physical ranges; land/ocean coexistence; mountain presence; zero ocean emission; lowland settlement limits; usable landings; wrapped longitude; pixel-centre sampling; and invalid-input rejection.
+
+A diagnostic atlas inspection found ruler-straight trenches in the first partition and discontinuous ocean depth where different ridge-speed regions met. The partition deformation and continuous mean-rate cooling field address those observed artifacts. These inspections are useful evidence of corrections, not proof that the resulting landforms match Earth.
+
+The default 1024×512 atlas occupies 10 MiB in the two returned buffers. Generation is linear in pixel count times plate count, with small fixed additional passes. The initial implementation measured roughly 0.6–1.0 seconds in Node on the development machine; browser worker measurements and runtime frame times belong to the application's evidence report. Re-running with a seed preserves physical data but naturally changes the measured `generationMs` statistic.
