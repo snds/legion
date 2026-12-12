@@ -172,7 +172,7 @@ Selection select_tiles(const StreamCamera& camera, const StreamParams& params) {
   return s;
 }
 
-StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const StreamParams& p) {
+StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const StreamParams& p, const std::vector<JumpHint>& hints) {
   StreamSummary out;
   std::unordered_map<std::uint64_t, int> resident;  // key -> frame last needed
   std::unordered_set<std::uint64_t> evicted_ever;
@@ -195,7 +195,8 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
     for (const auto& n : a) resident[pack(n.key)] = -1;
     for (const auto& n : l) resident[pack(n.key)] = -1;
   }
-  std::vector<Node> ahead_set, round_set;
+  std::vector<Node> ahead_set, round_set, dest_set;
+  const JumpHint* jump_loaded = nullptr;
   for (std::size_t frame = 0; frame < path.size(); ++frame) {
     const auto start = std::chrono::steady_clock::now();
     const int now = static_cast<int>(frame);
@@ -217,14 +218,16 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
         std::sort(v.begin(), v.end(), [](const Node& a, const Node& b) { return a.distance_m < b.distance_m; });
     };
     unsigned budget = p.tiles_per_frame;
-    auto generate = [&](std::vector<Node>& want, bool prefetch, bool sorted = false) {
+    // keep is the tile's eviction stamp: now for needed tiles, lower for prefetch (evicted first).
+    auto generate = [&](std::vector<Node>& want, int keep, bool sorted = false) {
       if (!sorted) order(want);
+      const bool prefetch = keep < now;
       for (const auto& n : want) {
         const auto key = pack(n.key);
         // Wanted tiles already resident are kept fresh, so prefetch does not churn.
-        if (auto it = resident.find(key); it != resident.end()) { it->second = std::max(it->second, prefetch ? now - 1 : now); continue; }
+        if (auto it = resident.find(key); it != resident.end()) { it->second = std::max(it->second, keep); continue; }
         if (!budget) continue;
-        resident[key] = prefetch ? now - 1 : now;  // Prefetched tiles are evicted before needed ones.
+        resident[key] = keep;
         --budget;
         ++st.generated;
         if (prefetch) ++st.prefetched;
@@ -237,7 +240,30 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
       if (it != resident.end()) it->second = std::max(it->second, now);
       else missing.push_back(n);
     }
-    generate(missing, false);
+    generate(missing, now);
+    // An announced jump: its destination view and ring outrank ordinary prefetch until arrival.
+    const JumpHint* jump = nullptr;
+    for (const auto& h : hints)
+      if (frame >= h.announce_frame && frame < h.arrive_frame) { jump = &h; break; }
+    if (jump) {
+      if (jump != jump_loaded) {
+        dest_set.clear();
+        std::vector<Node> l;
+        if (p.omni_prefetch) {
+          StreamParams coarse = p;
+          coarse.lod.vertex_px = p.lod.vertex_px * std::ldexp(1.0, p.omni_coarsen);
+          select_into(jump->destination, coarse, l, dest_set, false);
+          dest_set.insert(dest_set.end(), l.begin(), l.end());
+          l.clear();
+        }
+        select_into(jump->destination, p, l, dest_set);
+        dest_set.insert(dest_set.end(), l.begin(), l.end());
+        order(dest_set);
+        jump_loaded = jump;
+      }
+      generate(dest_set, now - 1, true);
+    }
+    const int prefetch_keep = jump ? now - 2 : now - 1;
     // Prefetch sets are re-selected every few frames (they look ahead, so a few frames of
     // staleness cost nothing) and kept sorted; every frame still refreshes and fills them.
     if (frame % static_cast<std::size_t>(std::max(1, p.prefetch_interval)) == 0) {
@@ -267,7 +293,7 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
       }
       if (p.omni_prefetch) {
         // All around the camera, omni_coarsen levels coarser than needed: a fast turn then lands
-        // on terrain at most that many levels short while full detail morphs in.
+        // on terrain at most that many levels short while the target level morphs in.
         StreamParams coarse = p;
         coarse.lod.vertex_px = p.lod.vertex_px * std::ldexp(1.0, p.omni_coarsen);
         std::vector<Node> l;
@@ -276,8 +302,8 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
         order(round_set);
       }
     }
-    generate(ahead_set, true, true);
-    generate(round_set, true, true);
+    generate(ahead_set, prefetch_keep, true);
+    generate(round_set, prefetch_keep, true);
     // Evict the least recently needed tiles over capacity; never pinned tiles or this frame's.
     if (resident.size() > p.capacity_tiles) {
       std::vector<std::pair<int, std::uint64_t>> candidates;
@@ -307,7 +333,7 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
       if (s == 0) ++full;
     }
     st.mean_shortfall = leaves.empty() ? 0.0 : shortfall_sum / static_cast<double>(leaves.size());
-    st.full_detail = leaves.empty() ? 1.0 : static_cast<double>(full) / static_cast<double>(leaves.size());
+    st.at_target = leaves.empty() ? 1.0 : static_cast<double>(full) / static_cast<double>(leaves.size());
     st.resident = resident.size();
     st.frame_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     out.frames.push_back(st);
@@ -324,13 +350,13 @@ StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const Strea
     shortfall.push_back(f.mean_shortfall);
     select.push_back(f.select_ms);
     frame_ms.push_back(f.frame_ms);
-    full += f.full_detail;
+    full += f.at_target;
   }
   out.shortfall_p50 = percentile(shortfall, 0.5);
   out.shortfall_p95 = percentile(shortfall, 0.95);
   out.shortfall_p99 = percentile(shortfall, 0.99);
   out.shortfall_max = percentile(shortfall, 1.0);
-  out.full_detail_mean = out.frames.empty() ? 0.0 : full / static_cast<double>(out.frames.size());
+  out.at_target_mean = out.frames.empty() ? 0.0 : full / static_cast<double>(out.frames.size());
   double sum = 0.0;
   for (double v : select) sum += v;
   out.select_ms_mean = select.empty() ? 0.0 : sum / static_cast<double>(select.size());
@@ -345,7 +371,7 @@ std::string StreamSummary::json() const {
     << ",\"peak_generated_per_frame\":" << peak_generated << ",\"peak_resident\":" << peak_resident << ",\"holes\":" << holes
     << ",\"mean_shortfall_p50\":" << shortfall_p50 << ",\"mean_shortfall_p95\":" << shortfall_p95 << ",\"mean_shortfall_p99\":" << shortfall_p99
     << ",\"mean_shortfall_max\":" << shortfall_max << ",\"worst_leaf_shortfall\":" << worst_leaf_shortfall
-    << ",\"full_detail_mean\":" << full_detail_mean << ",\"select_ms_mean\":" << select_ms_mean << ",\"select_ms_p99\":" << select_ms_p99
+    << ",\"at_target_mean\":" << at_target_mean << ",\"select_ms_mean\":" << select_ms_mean << ",\"select_ms_p99\":" << select_ms_p99
     << ",\"frame_ms_p99\":" << frame_ms_p99 << '}';
   return s.str();
 }

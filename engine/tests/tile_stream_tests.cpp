@@ -55,10 +55,10 @@ std::vector<StreamCamera> head(std::vector<StreamCamera> path, std::size_t frame
   return path;
 }
 
-// Frames after `from` until the view is back to 99% full detail.
+// Frames after `from` until the view is back to 99% of height tiles at their target level.
 int recovery_frames(const StreamSummary& s, std::size_t from) {
   for (std::size_t f = from; f < s.frames.size(); ++f)
-    if (s.frames[f].full_detail >= 0.99) return static_cast<int>(f - from);
+    if (s.frames[f].at_target >= 0.99) return static_cast<int>(f - from);
   return 1 << 20;
 }
 
@@ -151,21 +151,21 @@ void planted_defects_are_caught() {
   const auto p = small();
   const auto turns = head(make_path(PathKind::rapid_turns, p.radius_m), 360);
   const auto good = simulate_stream(turns, p);
-  std::cout << "rapid turns: full " << good.full_detail_mean << ", worst " << good.worst_leaf_shortfall << '\n';
+  std::cout << "rapid turns: height tiles at target " << good.at_target_mean << ", worst " << good.worst_leaf_shortfall << '\n';
   // 1. Without the all-around ring, a fast turn lands on terrain several levels short.
   {
     auto q = p;
     q.omni_prefetch = false;
     const auto bad = simulate_stream(turns, q);
     check(bad.worst_leaf_shortfall > good.worst_leaf_shortfall, "planted: no all-around ring shows deeper shortfall on fast turns");
-    check(bad.full_detail_mean < good.full_detail_mean, "planted: no all-around ring loses full detail on fast turns");
+    check(bad.at_target_mean < good.at_target_mean, "planted: no all-around ring leaves more height tiles below target on fast turns");
   }
   // 2. Without look-ahead (turn prediction), fast turns lose detail.
   {
     auto q = p;
     q.prefetch = false;
     const auto bad = simulate_stream(turns, q);
-    check(bad.full_detail_mean + 0.03 < good.full_detail_mean, "planted: no look-ahead loses full detail on fast turns");
+    check(bad.at_target_mean + 0.03 < good.at_target_mean, "planted: no look-ahead leaves more height tiles below target on fast turns");
   }
   // 3. A starved capacity thrashes.
   {
@@ -173,7 +173,7 @@ void planted_defects_are_caught() {
     q.capacity_tiles = 12000;
     const auto bad = simulate_stream(turns, q);
     check(bad.regenerated > good.regenerated, "planted: starved capacity regenerates evicted tiles");
-    check(bad.full_detail_mean + 0.1 < good.full_detail_mean, "planted: starved capacity loses detail");
+    check(bad.at_target_mean + 0.1 < good.at_target_mean, "planted: starved capacity leaves more height tiles below target");
   }
   // 4. An unforeseen teleport: coarse-first recovers within half a second, and nearest-first
   // leaves the far field coarser in the meantime.
@@ -184,11 +184,33 @@ void planted_defects_are_caught() {
     q.coarse_first = false;
     const auto bad = simulate_stream(path, q);
     const int rec = recovery_frames(tp, 300);
-    check(rec <= 30, "a teleport recovers to 99% full detail within half a second");
+    check(rec <= 30, "a teleport recovers to 99% of height tiles at target within half a second");
     check(bad.shortfall_p99 > tp.shortfall_p99, "planted: nearest-first leaves deeper gaps after a teleport");
     std::cout << "teleport: recovery " << rec << " frames, worst " << tp.worst_leaf_shortfall << ", p99 mean shortfall "
               << tp.shortfall_p99 << " (nearest-first " << bad.shortfall_p99 << ")\n";
   }
+}
+void announced_jumps_land_ready() {
+  // A jump announced two seconds ahead lands on height tiles already at their target level,
+  // without starving the view before the jump. A hint naming the wrong place does not help
+  // (planted), which shows the arrival measure is real.
+  const auto p = small();
+  const auto path = head(make_path(PathKind::teleport, p.radius_m), 600);
+  const auto ready = simulate_stream(path, p, {JumpHint{180, 300, path[300]}});
+  const auto cold = simulate_stream(path, p);
+  StreamCamera elsewhere = path[300];
+  for (auto& x : elsewhere.position_m) x = -x;  // The antipode of the real destination.
+  const auto wrong = simulate_stream(path, p, {JumpHint{180, 300, elsewhere}});
+  int before = 0;
+  for (std::size_t f = 180; f < 300; ++f) before = std::max(before, ready.frames[f].max_shortfall);
+  check(ready.frames[300].max_shortfall <= 1, "an announced jump lands at most one level short (blended)");
+  check(ready.frames[300].at_target >= 0.95, "an announced jump lands with 95% of height tiles at target");
+  check(before <= 1, "preloading the destination does not starve the view before the jump");
+  check(cold.frames[300].max_shortfall >= 4, "planted: an unannounced jump lands several levels short");
+  check(wrong.frames[300].max_shortfall >= 4, "planted: a hint for the wrong place does not help");
+  check(ready.peak_resident <= p.capacity_tiles, "preloading stays within capacity");
+  std::cout << "announced jump: lands " << ready.frames[300].max_shortfall << " levels short, " << ready.frames[300].at_target
+            << " at target (unannounced " << cold.frames[300].max_shortfall << ", wrong hint " << wrong.frames[300].max_shortfall << ")\n";
 }
 }  // namespace
 
@@ -197,6 +219,7 @@ int main() {
   height_bounds_drive_the_horizon();
   streams_without_holes_within_budget();
   planted_defects_are_caught();
+  announced_jumps_land_ready();
   if (failures) {
     std::cerr << failures << " tile streaming check(s) failed\n";
     return 1;

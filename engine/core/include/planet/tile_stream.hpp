@@ -59,7 +59,7 @@ struct FrameStats {
   std::size_t needed = 0, leaves = 0, generated = 0, prefetched = 0, resident = 0, evicted = 0;
   int max_shortfall = 0;              // Levels between a needed leaf and what is shown for it.
   double mean_shortfall = 0.0;        // Over leaves; leaves are about equal in screen size.
-  double full_detail = 0.0;           // Share of leaves shown at their own level.
+  double at_target = 0.0;             // Share of height tiles (leaves) shown at their target level. Ground mesh only: no textures, vegetation, clouds or lighting.
   std::size_t holes = 0;              // Leaves with no resident ancestor at all (must be 0).
   double select_ms = 0.0;             // CPU time of this frame's tile selection.
   double frame_ms = 0.0;              // CPU time of selection, prefetch selection and scheduling.
@@ -70,12 +70,20 @@ struct StreamSummary {
   std::size_t generated_total = 0, regenerated = 0, peak_resident = 0, peak_generated = 0, holes = 0;
   double shortfall_p50 = 0, shortfall_p95 = 0, shortfall_p99 = 0, shortfall_max = 0;  // Per-frame mean shortfall.
   int worst_leaf_shortfall = 0;
-  double full_detail_mean = 0, select_ms_mean = 0, select_ms_p99 = 0, frame_ms_p99 = 0;
+  double at_target_mean = 0, select_ms_mean = 0, select_ms_p99 = 0, frame_ms_p99 = 0;
   [[nodiscard]] std::string json() const;
 };
 
 // Runs a camera path (one entry per frame) through selection and streaming.
-[[nodiscard]] StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const StreamParams& params);
+// A scripted jump (warp, map travel, respawn) known before it happens: from announce_frame
+// until arrive_frame, the destination's view and all-around ring stream ahead of ordinary
+// prefetch, so the camera lands on terrain already at its target level.
+struct JumpHint {
+  std::size_t announce_frame = 0, arrive_frame = 0;
+  StreamCamera destination;
+};
+[[nodiscard]] StreamSummary simulate_stream(const std::vector<StreamCamera>& path, const StreamParams& params,
+                                            const std::vector<JumpHint>& hints = {});
 
 // The tiles a camera needs: leaves (drawn) and all their ancestors.
 struct Selection {
