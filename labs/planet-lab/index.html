@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#090d11" />
+    <meta name="description" content="An independent procedural planet study. Explore seeded geology, oceans, weather and inhabited night sides from orbit to the surface." />
+    <title>Planet Lab — Procedural world study</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="viewer" aria-label="Interactive procedural planet">
+      <canvas id="planet" tabindex="0" aria-label="Planet view. Drag to look around, scroll to change altitude. Press question mark for controls."></canvas>
+
+      <div id="interface">
+        <header class="masthead">
+          <div class="identity"><span class="wordmark">PLANET LAB<span class="identity-mark" aria-hidden="true"></span></span><span class="subtitle">Procedural world study</span></div>
+          <div class="live-readout" aria-label="Live rendering statistics">
+            <span class="readout-seed">SEED <b id="seed-readout">1847</b></span>
+            <span><b id="fps-readout">—</b> FPS</span>
+            <span class="frame-readout"><b id="frame-readout">—</b> MS</span>
+            <button id="help-button" class="icon-button" aria-label="Show navigation help" title="Navigation help (?)">?</button>
+          </div>
+        </header>
+
+        <div class="view-caption" aria-live="polite"><span id="pose-caption">Orbital survey</span><span class="caption-divider"></span><span id="mode-caption">Natural color</span></div>
+
+        <details id="world-panel" class="world-panel" open>
+          <summary>World controls <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+          <div class="world-panel-content">
+            <form id="seed-form" class="seed-form">
+              <label for="world-seed">World seed</label>
+              <div class="seed-input-row"><input id="world-seed" name="seed" type="text" value="1847" maxlength="64" autocomplete="off" spellcheck="false" /><button id="generate-button" type="submit" aria-label="Generate world from seed" title="Generate world"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7a6 6 0 0 1 10-2l2 2M16 3v4h-4M16 13a6 6 0 0 1-10 2l-2-2M4 17v-4h4" /></svg></button></div>
+            </form>
+            <fieldset class="view-fieldset"><legend>Study layer</legend><div class="mode-grid">
+              <button data-mode="natural" class="mode-button" aria-pressed="true">Natural</button><button data-mode="plates" class="mode-button" aria-pressed="false">Tectonics</button><button data-mode="depth" class="mode-button" aria-pressed="false">Ocean depth</button><button data-mode="climate" class="mode-button" aria-pressed="false">Climate</button>
+            </div></fieldset>
+            <div class="toggle-row"><label for="inhabited">Inhabited world</label><input id="inhabited" type="checkbox" role="switch" data-option="inhabited" checked /></div>
+            <div class="toggle-row"><label for="clouds">Volumetric clouds</label><input id="clouds" type="checkbox" role="switch" data-option="clouds" checked /></div>
+            <div class="quality-row"><label for="quality">Quality</label><select id="quality" data-option="quality"><option value="performance">Performance</option><option value="balanced" selected>Balanced</option><option value="high">High</option></select></div>
+            <details id="world-parameters" class="world-parameters">
+              <summary>World parameters <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></summary>
+              <div class="parameter-control">
+                <div class="parameter-label"><label for="sea-level">Sea level</label><output id="sea-level-value" for="sea-level">0 m</output></div>
+                <input id="sea-level" type="range" min="-2000" max="2000" step="25" value="0" data-option="seaLevel" aria-valuetext="0 metres" />
+                <div class="range-endpoints" aria-hidden="true"><span>−2,000 m</span><span>+2,000 m</span></div>
+              </div>
+              <div class="parameter-control">
+                <div class="parameter-label"><label for="sun-angle">Sun angle</label><output id="sun-angle-value" for="sun-angle">35°</output></div>
+                <input id="sun-angle" type="range" min="0" max="120" step="1" value="35" data-option="sunAngle" aria-valuetext="35 degrees" />
+                <div class="range-endpoints" aria-hidden="true"><span>0°</span><span>120°</span></div>
+              </div>
+              <div class="parameter-speed"><label for="weather-speed">Weather speed</label><select id="weather-speed" data-option="timeScale"><option value="1" selected>1×</option><option value="5">5×</option><option value="20">20×</option></select></div>
+            </details>
+            <div id="world-facts" class="world-facts" aria-label="Generated world statistics at reference sea level" title="Ocean coverage is measured at the reference sea level of 0 m."><span><b id="plate-count">—</b> plates</span><span><b id="ocean-fraction">—</b> ocean</span></div>
+          </div>
+        </details>
+
+        <div id="layer-legend" class="layer-legend" hidden></div>
+
+        <div class="view-tools"><button id="reference-button" class="text-button" aria-expanded="false" aria-controls="reference-drawer">Reference &amp; evidence <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3h8v10H4zM6 6h4M6 9h4" /></svg></button></div>
+
+        <section id="reference-drawer" class="drawer" aria-labelledby="reference-heading" hidden>
+          <div class="drawer-heading"><h2 id="reference-heading">Reference &amp; evidence</h2><button class="icon-button" data-close="reference-drawer" aria-label="Close reference and evidence"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg></button></div>
+          <p class="drawer-intro">Real orbital photography sets the visual bar. This world’s geography is generated from its seed.</p>
+          <div class="reference-list">
+            <a href="https://live.staticflickr.com/7151/6760135001_14c59a1490_o.jpg" target="_blank" rel="noopener noreferrer"><span>NASA · Blue Marble</span><small>8,000 × 8,000 original image <span aria-hidden="true">↗</span></small></a>
+            <a href="https://svs.gsfc.nasa.gov/vis/a000000/a005400/a005475/nightlights_KSC_SOS_stills.00281.png" target="_blank" rel="noopener noreferrer"><span>NASA · Earth at night</span><small>3,840 × 2,160 original image <span aria-hidden="true">↗</span></small></a>
+            <a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" target="_blank" rel="noopener noreferrer"><span>Blue Marble Next Generation</span><small>NASA surface and seasonal imagery <span aria-hidden="true">↗</span></small></a>
+            <a href="https://www.esa.int/ESA_Multimedia/Images" target="_blank" rel="noopener noreferrer"><span>ESA · Image library</span><small>Atmosphere, weather and orbital light <span aria-hidden="true">↗</span></small></a>
+          </div>
+          <h3>Live measurements</h3>
+          <dl class="evidence-metrics"><div><dt>Frame time / p95</dt><dd id="evidence-frame">Unmeasured</dd></div><div><dt>Internal resolution</dt><dd id="evidence-resolution">Unmeasured</dd></div><div><dt>Ground clearance</dt><dd id="evidence-clearance">Unmeasured</dd></div><div><dt>Elevation range</dt><dd id="evidence-elevation">Unmeasured</dd></div></dl>
+          <h3>Model limits</h3>
+          <p class="model-limits">Plate motion informs a reduced terrain model. Climate, settlement and weather are approximations. Physical fidelity remains under review.</p>
+          <p id="verification-status" class="verification-status">Visual and scientific validation: unverified.</p>
+          <button id="export-button" class="export-button">Export world data <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m-3-3 3 3 3-3M3 11v3h10v-3" /></svg></button>
+        </section>
+
+        <section id="help-drawer" class="drawer help-drawer" aria-labelledby="help-heading" hidden>
+          <div class="drawer-heading"><h2 id="help-heading">Explore this world</h2><button class="icon-button" data-close="help-drawer" aria-label="Close navigation help"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg></button></div>
+          <p class="drawer-intro">Start in orbit. Choose a view, or enter the atmosphere for a continuous descent to the surface.</p>
+          <dl class="help-list"><div><dt>Drag</dt><dd>Look around the planet</dd></div><div><dt>Scroll</dt><dd>Change altitude</dd></div><div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Explore near the surface</dd></div><div><dt><kbd>1</kbd> – <kbd>5</kbd></dt><dd>Select a camera view</dd></div><div><dt><kbd>H</kbd></dt><dd>Hide or show the interface</dd></div><div><dt><kbd>?</kbd></dt><dd>Show this guide</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close an open panel</dd></div></dl>
+          <p class="help-note">Lower render quality if movement feels slow. Live frame time and resolution are available in Reference &amp; evidence.</p>
+        </section>
+
+        <footer class="flight-deck">
+          <div class="flight-position"><span class="field-label">Altitude above sea level</span><div class="altitude"><span id="altitude-value">—</span><span id="altitude-unit">km</span></div><span id="coordinate-readout" class="coordinates">Position acquiring</span></div>
+          <div class="flight-center"><nav class="pose-nav" aria-label="Camera views"><button data-pose="orbit" aria-pressed="true"><span class="pose-key">1</span>Orbit</button><button data-pose="limb" aria-pressed="false"><span class="pose-key">2</span>Limb</button><button data-pose="night" aria-pressed="false"><span class="pose-key">3</span>Night</button><button data-pose="weather" aria-pressed="false"><span class="pose-key">4</span>Weather</button><button data-pose="surface" aria-pressed="false"><span class="pose-key">5</span>Surface</button></nav><p class="navigation-hint">Drag to explore <span>·</span> Scroll to change altitude <span>·</span> <kbd>H</kbd> hide UI</p></div>
+          <div class="flight-action"><button id="descend-button" class="descend-button"><span id="descend-label">Enter atmosphere</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14m-5-5 5 5 5-5" /></svg></button><button id="animate-button" class="animation-button" aria-pressed="true">Pause weather</button></div>
+        </footer>
+        <div class="honesty-strip"><span class="status-dot" aria-hidden="true"></span><span>Reduced tectonics &amp; climate model</span><span class="honesty-separator">/</span><span>Physical fidelity under review</span></div>
+      </div>
+
+      <button id="show-interface" class="show-interface" hidden>Show controls <kbd>H</kbd></button>
+      <div id="loading-status" class="loading-status" role="status" aria-live="polite"><span id="loading-message">Preparing planetary systems</span><progress id="loading-progress" aria-label="World generation progress"></progress></div>
+      <div id="error-status" class="error-status" role="alert" hidden><strong>Planet viewer interrupted</strong><p id="error-message"></p><button id="dismiss-error">Dismiss</button></div>
+      <noscript><div class="error-status"><strong>JavaScript is required</strong><p>Enable JavaScript to generate and explore the planet.</p></div></noscript>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

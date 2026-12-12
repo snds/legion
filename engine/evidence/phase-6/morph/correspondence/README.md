@@ -1,0 +1,3 @@
+# Profiling wrapper failure retained
+
+The two exact-oracle fixtures and corruption checks in this directory passed. The subsequent eight globe records are rejected profiling attempts: each core executable returned ready, but `/usr/bin/time -l` failed to read `kern.clockrate` under the filesystem/process sandbox and returned exit 1. The harness correctly recorded failure. Resource logs preserve that error. No memory measurement is accepted from this run. Verified profiling is recorded separately in `correspondence-verified/`; no implementation tolerance was changed for this environment failure.

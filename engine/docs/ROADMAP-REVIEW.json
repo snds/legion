@@ -1,0 +1,304 @@
+{
+  "date": "2026-09-27",
+  "checks": {
+    "checklist_content_preserved": 109,
+    "exit_gates": 11,
+    "file_links_and_anchors": "pass",
+    "offline_dependencies": "pass",
+    "wcag_contrast_ratios_against_f5f3ec": {
+      "202b2b": 13.12,
+      "285650": 7.45,
+      "505f59": 6.06,
+      "687971": 4.15
+    },
+    "browser_660px": {
+      "viewport_width": 660,
+      "document_width": 660,
+      "checklist_items": 109,
+      "headings": 16,
+      "navigation_links": 16
+    },
+    "section_navigation": "observed step 1 after navigation",
+    "scoped_checked_items": 12,
+    "remaining_items": 97,
+    "transition_increment_static_links": {
+      "roadmap.html": 31,
+      "evidence/phase-6/transitions/proofboard.html": 17
+    },
+    "transition_increment_checklist_counts": {
+      "checked": 10,
+      "unchecked": 99
+    },
+    "completed_transition_browser_review": {
+      "roadmap_width": 660,
+      "roadmap_document_width": 660,
+      "checklist_items": 109,
+      "report_width": 1280,
+      "report_document_width": 1280,
+      "report_rows": 5,
+      "scope": "Implementer visual and DOM inspection; not independent acceptance",
+      "design_rule_ids": [
+        "line-height",
+        "line-length",
+        "font-weight-contrast",
+        "emphasis"
+      ]
+    },
+    "seam_checkpoint": {
+      "static_links": {
+        "roadmap.html": 32,
+        "evidence/phase-6/seams/proofboard.html": 13
+      },
+      "roadmap_width": 660,
+      "roadmap_document_width": 660,
+      "checklist_items": 109,
+      "report_width": 1280,
+      "report_rows": 5,
+      "review": "Implementer DOM and screenshot inspection; no independent acceptance"
+    },
+    "surface_query_checkpoint": {
+      "static_links": {
+        "roadmap.html": 34,
+        "evidence/phase-6/surface-query/proofboard.html": 5
+      },
+      "roadmap_width": 660,
+      "roadmap_document_width": 660,
+      "checklist_items": 109,
+      "report_width": 1280,
+      "report_document_width": 1280,
+      "report_rows": 6,
+      "review": "Implementer DOM and screenshot inspection; no independent acceptance"
+    },
+    "collision_checkpoint": {
+      "report_width": 842,
+      "report_document_width": 842,
+      "report_rows": 5,
+      "roadmap_width": 842,
+      "roadmap_document_width": 842,
+      "checklist_items": 109,
+      "failure_disclosure": "opened with keyboard Enter",
+      "review": "Implementer DOM and screenshot inspection; no independent acceptance",
+      "design_rule_ids": [
+        "wcag-contrast",
+        "wcag-navigation",
+        "link-design"
+      ]
+    },
+    "morph_preflight": {
+      "checklist_items": 109,
+      "new_checked_items": 0,
+      "scope": "Exact small-fixture oracle; no native smoothing"
+    },
+    "morph_correspondence": {
+      "report_width": 660,
+      "report_document_width": 660,
+      "report_rows": 8,
+      "slider_end": "100%, centre height 10.0 m",
+      "slider_midpoint": "50%, centre height 5.0 m",
+      "failure_disclosure": "opened by keyboard Enter",
+      "review": "Implementer browser/DOM/screenshot review only; no human or independent acceptance",
+      "design_rule_ids": [
+        "touch-target",
+        "wcag-motion",
+        "wcag-layout",
+        "link-design"
+      ]
+    },
+    "retarget_checkpoint": {
+      "core_suites_per_configuration": 17,
+      "planetary_float_color_samples": 70,
+      "third_destination_capacity_rejections": [
+        "edge",
+        "opposite"
+      ],
+      "browser_review": "Updated roadmap content and retarget report heading verified in existing tabs; no visual acceptance",
+      "checked_items": 12,
+      "unchecked_items": 97
+    },
+    "request_admission_checkpoint": {
+      "scope": "Implementer DOM review; no independent or continuous-motion acceptance",
+      "portable_suites": 22,
+      "native_linked_suites": 21,
+      "roadmap_width": 842,
+      "roadmap_document_width": 842,
+      "report_width": 1280,
+      "report_document_width": 1280,
+      "checked_items": 12,
+      "remaining_items": 97,
+      "original_image_width": 2027,
+      "ordered_images": 12,
+      "capture_provenance": "playback-warmed; not relabeled as playback-step"
+    },
+    "interruption_continuity_checkpoint": {
+      "scope": "Implementer browser review; no independent or continuous-motion acceptance",
+      "portable_suites": 23,
+      "native_linked_suites": 23,
+      "roadmap_width": 842,
+      "roadmap_document_width": 842,
+      "checked_items": 12,
+      "remaining_items": 97,
+      "candidate_published": false,
+      "actual_camera_continuity_triangles": 123792,
+      "near_triangles": 5674
+    }
+  },
+  "limits": [
+    "No full assistive-technology audit",
+    "Print dialog not exercised",
+    "No production milestone accepted by creating this artifact",
+    "Roadmap link target verified; automated link click did not navigate. Direct navigation opened the report successfully."
+  ],
+  "sha256": {
+    "docs/ROADMAP.md": "16802b2789d561f06f629e9f1bea51848f8658567701d825a7e20fbd45d8d6fb",
+    "roadmap.html": "c627aa6893f9c43fbd36f3c45ccbb31036aba70eda5327a3912378731d3bc096",
+    "scripts/build-roadmap.py": "91d0ccf0113dd427d3c357ce1b37600d0ad9c4b02c8a1886868941664b619775"
+  },
+  "request_checkpoint_hashes": {
+    "docs/ROADMAP.md": "49cedd484515656fee20247aedc4b8304f997ae0a99eb1b1c1980fbde4b87ec2",
+    "roadmap.html": "d33ca0e466657f7ec7e19aa71db548a5bf2150ac6626faaae2b94589526d72e2",
+    "evidence/phase-6/morph/proofboard.html": "e2a899197ac61a24fe60d5aba8b22044439a132e9f65d485f484cb8b9da6aaaa"
+  },
+  "interruption_checkpoint_hashes": {
+    "docs/ROADMAP.md": "261fa23eddccf027b0ebf0e38ef7a95a5015cc78fa97437cacf691a6c05c567c",
+    "roadmap.html": "45af751216b9f1c0f4cb5bc7493ea0ce8e05ee20e9e4d77012d40b4da1d3c449",
+    "evidence/phase-6/morph/proofboard.html": "398b796713b2fb0d8f68e88a18692b1d63ec8dfcdd8eb652e4a967580555c66a"
+  },
+  "reversal_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser review; no independent or continuous-motion acceptance",
+    "roadmap_width": 735,
+    "roadmap_document_width": 735,
+    "report_width": 1280,
+    "report_document_width": 1280,
+    "original_image_dimensions": [
+      2027,
+      1090
+    ],
+    "capture_links": 10,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "candidate_published": true,
+    "sha256": {
+      "docs/ROADMAP.md": "ad7a1d884b3d53f782e7af3556b7e6ff6afec5af539d4f8d8c2662e8ef174d87",
+      "roadmap.html": "9b7588da807d337c091637b980c0a3cf07477dfea6fcf0d314a8847480fa732b",
+      "evidence/phase-6/morph/proofboard.html": "e6115721b53c993a311f7d7c1c8078523292a6116d1f8b92920cb68f18f91b0b"
+    }
+  },
+  "staged_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser review; no independent or continuous-motion acceptance",
+    "roadmap_width": 735,
+    "report_width": 1280,
+    "report_document_width": 1280,
+    "original_image_dimensions": [
+      2027,
+      1090
+    ],
+    "capture_links": 16,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "candidate_published": true,
+    "sha256": {
+      "docs/ROADMAP.md": "fdace4858fc3bc98085d71749bfd0f42bd1a04f139bfb90b5f341a7d4ffabbfb",
+      "roadmap.html": "b17865ab4bd39a17d49c235f2d75d0226a7c85081e206ea43676852b8736d2eb",
+      "evidence/phase-6/morph/proofboard.html": "2531e291537ac819d274816a493f5977e982cf12b518525f8371902bd9cf5aa9"
+    }
+  },
+  "repeated_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser review, no new motion review or independent acceptance",
+    "roadmap_width": 735,
+    "roadmap_document_width": 735,
+    "report_width": 1280,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "requests_verified": 2,
+    "source_version": 24,
+    "terminal_version": 85,
+    "sha256": {
+      "docs/ROADMAP.md": "84898569fb3ebde80ac11644a2a2bf14d04ffe19f0dc07f4bab479f4f5fa2b6c",
+      "roadmap.html": "d5ae74ac4b30a70b6b95b0fed06ea6f31caee093532a4bed709392cbec52a8be",
+      "evidence/phase-6/morph/proofboard.html": "0b772c74e35f37545e68142f2badec8d236dc0785a789aa4a68a188d95650347"
+    }
+  },
+  "queued_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser review; no new motion or independent acceptance",
+    "roadmap_width": 735,
+    "roadmap_document_width": 735,
+    "report_width": 1280,
+    "distinct_destinations": 3,
+    "published_request_ids": [
+      1,
+      3
+    ],
+    "candidate_regions": 681,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "sha256": {
+      "docs/ROADMAP.md": "736a11710a6bcfc8c208b10440a97dd7b09cf8f8c78840b5db3745f54b5c329f",
+      "roadmap.html": "15bd2e9f6df5514326fd5d603d1e45739fd170b983fcd79376c2ace429c6c544",
+      "evidence/phase-6/morph/proofboard.html": "de7280ee98558006019c343e350bb558739e02c311034a1c1db0e61f41037d02"
+    }
+  },
+  "compact_api_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser inspection; portable API only",
+    "suites_per_configuration": 24,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "sha256": {
+      "docs/ROADMAP.md": "2ba4751338419ff3ed85086ea59dab2e346b1eddab0dc3d1f2c05c17e4d6f6d6",
+      "roadmap.html": "d9664beb6728278aa322b78ca2bcc5a8868eaa2e1d6b5765231b4bd89f9069c3",
+      "evidence/phase-6/morph/proofboard.html": "dc4aaec3cfbf858dcaca47d85e64fee09e64a57c4b2e36750e251ad311bcc5ac"
+    }
+  },
+  "compact_native_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser and original endpoint inspection; no independent/continuous acceptance",
+    "core_suites": 24,
+    "globe_checks": 53,
+    "rejected_corruptions": 27,
+    "maximum_resumed_near_step_m": 29.05207476488609,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "sha256": {
+      "docs/ROADMAP.md": "3d14548ebd029410f373737f9e909dce9cc0bd919ce6f82867141cd43a9a2a4c",
+      "roadmap.html": "59a3e46444b5488884bda4ab21228413e36c1163b1f7d540f862b7f19a252a3f",
+      "evidence/phase-6/morph/proofboard.html": "4ef5ac924e9ddc85555e9bd0c4cd978325165bba6f08d19c5e3c842716044fd2"
+    }
+  },
+  "automatic_recovery_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser review; no new visual/independent acceptance",
+    "roadmap_width": 735,
+    "roadmap_document_width": 735,
+    "core_suites": 24,
+    "globe_checks": 53,
+    "rejected_corruptions": 26,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "sha256": {
+      "docs/ROADMAP.md": "7eca28fcb8d79d1b7ad07a89e3506adeec6286e772faac3082a9530bcf818e14",
+      "roadmap.html": "64eb3c4e89bfad41233a4397da429f873ad194267bd2730dc3908efb8330e9b3",
+      "evidence/phase-6/morph/proofboard.html": "7f5ec7583641b66448b36eeaa4fa4a3e67b9bc736271849760d06d6819b2a843"
+    }
+  },
+  "current_camera_checkpoint": {
+    "at": "2026-09-28",
+    "scope": "Implementer browser review and full shared-reference replay; no independent/continuous acceptance",
+    "roadmap_width": 735,
+    "roadmap_document_width": 735,
+    "core_suites": 25,
+    "globe_checks": 53,
+    "rejected_measurement_corruptions": 18,
+    "rejected_recovery_corruptions": 26,
+    "checked_items": 12,
+    "remaining_items": 97,
+    "sha256": {
+      "docs/ROADMAP.md": "f1b21cf62778f65970955742ad6375a52f735dd6d9e36a26b058c6a0aca3ecf2",
+      "roadmap.html": "92c016b6d7f63cbdd119ebe48af02a0350f75651980bd540acfd2440e75aac87",
+      "evidence/phase-6/morph/proofboard.html": "e89eea5d74b18f118b10ff9e23e27fa48262eaab62176a150374e8edf2d8a3a6"
+    }
+  }
+}
