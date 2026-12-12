@@ -107,7 +107,8 @@ void RunSpike(const TArray<FString>& Args)
     std::unique_ptr<Master> M;
     try { M = std::make_unique<Master>(read_master(TCHAR_TO_UTF8(*Args[0]))); }
     catch (const std::exception& E) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read master: %s"), UTF8_TO_TCHAR(E.what())); return; }
-    const Detail D(*M);
+    Detail D(*M);
+    D.mountains = true;  // Mountain landforms (experiment) where the master records orogeny.
     const double R = M->radius_m;
 
     // Target direction: given, or the highest land vertex with ocean within 12 vertices.
@@ -119,20 +120,16 @@ void RunSpike(const TArray<FString>& Args)
     }
     else
     {
+        // The strongest orogeny on land: where the mountain landforms are tallest.
         double Best = -1e9;
-        const int32 Side = int32(M->res) + 1, Reach = 12;
+        const int32 Side = int32(M->res) + 1;
         for (int32 F = 0; F < 6; ++F)
-            for (int32 J = Reach; J < Side - Reach; J += 2)
-                for (int32 I = Reach; I < Side - Reach; I += 2)
+            for (int32 J = 4; J < Side - 4; J += 2)
+                for (int32 I = 4; I < Side - 4; I += 2)
                 {
-                    const double H = M->bedrock_m[M->index(F, I, J)];
-                    if (H <= Best || H < 500.0) continue;
-                    bool Coast = false;
-                    for (int32 Dj = -Reach; Dj <= Reach && !Coast; Dj += 4)
-                        for (int32 Di = -Reach; Di <= Reach && !Coast; Di += 4)
-                            Coast = M->wet[M->index(F, I + Di, J + Dj)] > 0.5f && M->bedrock_m[M->index(F, I + Di, J + Dj)] < M->sea_level_m;
-                    if (!Coast) continue;
-                    Best = H;
+                    const size_t K = M->index(F, I, J);
+                    if (M->bedrock_m[K] <= 0.0f || M->land_frac[K] < 0.8f || M->orogeny_m[K] <= Best) continue;
+                    Best = M->orogeny_m[K];
                     const std::int64_t Q = lattice_q;
                     Target = key_direction(face_key(F, -Q + 2 * Q * I / M->res, -Q + 2 * Q * J / M->res));
                 }
@@ -164,7 +161,9 @@ void RunSpike(const TArray<FString>& Args)
     {
         AActor* Other = *It;
         const FString Name = Other->GetClass()->GetName();
-        bool Conflicts = Name.Contains(TEXT("Landscape")) || Name.Contains(TEXT("Sky")) || Name.Contains(TEXT("Water"));
+        const FString Label = Other->GetActorNameOrLabel();
+        bool Conflicts = Name.Contains(TEXT("Landscape")) || Name.Contains(TEXT("Sky")) || Name.Contains(TEXT("Water")) ||
+                         Label.Contains(TEXT("Sky")) || Label.Contains(TEXT("Cloud")) || Label.Contains(TEXT("Fog"));
         TInlineComponentArray<UActorComponent*> Comps(Other);
         for (UActorComponent* C : Comps)
             Conflicts = Conflicts || C->IsA<USkyAtmosphereComponent>() || C->IsA<UVolumetricCloudComponent>() || C->IsA<ULightComponentBase>() ||
@@ -261,7 +260,8 @@ void RunSpike(const TArray<FString>& Args)
             ++Components;
         }
 
-    // Sun: the real 0.53 degree disc, 25 degrees up from the south-east for long shadows.
+    // Sun: the real 0.53 degree disc, 12 degrees up from the south-east, so slopes and
+    // ridges throw long shadows.
     UDirectionalLightComponent* Sun = NewObject<UDirectionalLightComponent>(A);
     Sun->SetIntensity(10.0f);
     Sun->SetLightSourceAngle(0.53f);
@@ -269,7 +269,7 @@ void RunSpike(const TArray<FString>& Args)
     Sun->SetAtmosphereSunLightIndex(0);
     Sun->SetMobility(EComponentMobility::Movable);
     Add(Sun);
-    Sun->SetWorldRotation(FRotator(-25.0, 135.0, 0.0));
+    Sun->SetWorldRotation(FRotator(-12.0, 135.0, 0.0));
 
     USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
     Sky->SetBottomRadius(float(R / 1000.0));
@@ -295,8 +295,9 @@ void RunSpike(const TArray<FString>& Args)
         Add(Cloud);
     }
 
-    // Camera: 9 km south-west of the peak and 1.2 km above it, looking at it.
-    const FVector3d Eye = PeakLocal + FVector3d(-640000.0, -640000.0, 120000.0);
+    // Camera: 6 km south-west of the peak, 150 m above its summit, looking across the range
+    // towards it (the patch's highest point, so the eye clears all nearby ground).
+    const FVector3d Eye = PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0);
     for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
         if (Client && Client->IsPerspective())
         {

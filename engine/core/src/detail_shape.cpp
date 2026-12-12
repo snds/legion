@@ -155,6 +155,114 @@ Vec3d unit_at(int face, double s, double t) {
 
 Vec3d face_direction(int face, double s, double t) { return unit_at(face, s, t); }
 
+namespace {
+// Mountain shape before erosion: ridged sum from 18 km down to about 1 km wavelength, so
+// ranges have spines and side ridges; the lowest eighth flattens into valley floors, and
+// a power above 1 sharpens summits. Returns metres, about zero-mean over a range.
+double mountain_base(const Vec3d& unit, double amp_m, double radius_m, std::uint32_t seed) {
+  constexpr double longest_m = 24'000.0;
+  const Vec3d base = scale3(unit, radius_m / longest_m);
+  const Vec3d w = warp_at(scale3(base, 0.5), seed + 4001u);
+  Vec3d q = add3(base, scale3(w, 0.7));
+  // Half smooth fractal sum (massifs and broad valleys), half soft-ridged (spines and side
+  // ridges). The ridged half uses a smooth absolute value, so crests are rounded, not creased.
+  double sum = 0.0, amp = 0.5;
+  for (unsigned o = 0; o < 5; ++o) {
+    const double n = noise_at(q, seed + 3001u + o * octave_seed_step);
+    // Only the two longest octaves are ridged: a ridged fine octave draws a crease a few tens
+    // of metres wide along every crest (thin ribbons in close views).
+    const double ridge = 0.35 - std::sqrt(n * n + 0.01);
+    sum += amp * (o < 2 ? 0.5 * n + 0.8 * ridge : n);
+    amp *= 0.5;
+    q = scale3(q, octave_gain);
+  }
+  // Lift into peaks: steeper near summits, gentler towards valley floors.
+  const double t = std::clamp(0.5 + 2.0 * sum, 0.0, 1.0);
+  const double shaped = t * t * (3.0 - 2.0 * t) * 0.4 + std::pow(t, 1.8) * 0.6;
+  return amp_m * (shaped - 0.4);
+}
+}  // namespace
+
+// Gullies: an original implementation of the idea in R. S. Johansen's erosion filter (2026):
+// per jittered 3D cell, stripes run down the local slope (phase measured across the
+// gradient); neighbouring cells blend as cosine/sine pairs, renormalised where they agree.
+// Each finer octave follows the gradient left by the coarser ones, so gullies branch into
+// valleys. Depth scales with stripe width and with slope (flat floors and crests stay smooth).
+double mountain_height(const Vec3d& unit, double amp_m, double radius_m, double spacing_m, std::uint32_t seed) {
+  if (amp_m <= 0.0) return 0.0;
+  // Tangent frame at the point.
+  const Vec3d ref = std::abs(unit[2]) < 0.9 ? Vec3d{0, 0, 1} : Vec3d{1, 0, 0};
+  auto cross = [](const Vec3d& a, const Vec3d& b) { return Vec3d{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+  auto norm = [](Vec3d v) { const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return l > 0 ? scale3(v, 1.0 / l) : v; };
+  const Vec3d e1 = norm(cross(ref, unit)), e2 = cross(unit, e1);
+  auto at = [&](double a, double b) { return norm(add3(unit, add3(scale3(e1, a / radius_m), scale3(e2, b / radius_m)))); };
+  // Base height and its slope (metres per metre) along e1, e2.
+  constexpr double step_m = 120.0;
+  double h = mountain_base(unit, amp_m, radius_m, seed);
+  double gx = (mountain_base(at(step_m, 0), amp_m, radius_m, seed) - mountain_base(at(-step_m, 0), amp_m, radius_m, seed)) / (2 * step_m);
+  double gy = (mountain_base(at(0, step_m), amp_m, radius_m, seed) - mountain_base(at(0, -step_m), amp_m, radius_m, seed)) / (2 * step_m);
+  // Gully octaves from 4 km wide down to four vertex spacings; the last fades in.
+  constexpr double widest_m = 4'000.0;
+  const double span = std::log(widest_m / (4.0 * std::max(spacing_m, 1e-3))) / std::log(2.0);
+  if (span <= 0.0) return h;
+  const unsigned full = static_cast<unsigned>(std::min(span, 14.0));
+  const double fade = std::min(span, 14.0) - full;
+  double width = widest_m;
+  // Stripe direction follows the base slope plus a third of the gullies' own slope: enough to
+  // bend finer gullies into coarser ones, not enough to whip round on every gully crest
+  // (following them fully drew thin ribbons where the direction flipped).
+  double sx = gx, sy = gy;
+  for (unsigned o = 0; o <= full; ++o) {
+    const double share = o < full ? 1.0 : fade;
+    if (share <= 0.0) break;
+    const double slope = std::sqrt(gx * gx + gy * gy);
+    const double steer = std::sqrt(sx * sx + sy * sy);
+    if (slope < 1e-6 || steer < 1e-6) break;
+    const double dx = sx / steer, dy = sy / steer;  // Downhill is -(dx, dy); stripes run along it.
+    // Point in cell units (3D lattice on the sphere, scaled so one cell is one stripe width).
+    const Vec3d p = scale3(unit, radius_m / width);
+    // 27 cells around the point; jitter 0.3 and reach 1.2 cells keep the blend continuous
+    // (a cell leaves the set only beyond its reach) and leave no gaps.
+    const double fx = std::floor(p[0]), fy = std::floor(p[1]), fz = std::floor(p[2]);
+    double cs = 0.0, sn = 0.0, wsum = 0.0;
+    for (int c = 0; c < 27; ++c) {
+      const double cx = fx + (c % 3 - 1), cy = fy + ((c / 3) % 3 - 1), cz = fz + (c / 9 - 1);
+      const auto r = pcg3d(static_cast<std::uint32_t>(wrap_cell(cx)) + (seed + 5003u + o * 31u) * 0x9E3779B9u,
+                           static_cast<std::uint32_t>(wrap_cell(cy)), static_cast<std::uint32_t>(wrap_cell(cz)));
+      const Vec3d pivot{cx + 0.5 + 0.6 * (double(r[0] >> 8) / 16777216.0 - 0.5), cy + 0.5 + 0.6 * (double(r[1] >> 8) / 16777216.0 - 0.5),
+                        cz + 0.5 + 0.6 * (double(r[2] >> 8) / 16777216.0 - 0.5)};
+      const Vec3d d{p[0] - pivot[0], p[1] - pivot[1], p[2] - pivot[2]};
+      const double d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+      const double wgt = std::pow(std::max(0.0, 1.0 - d2 / 1.44), 3.0);
+      if (wgt <= 0.0) continue;
+      // Offset across the slope, in stripe widths (tangent plane coordinates).
+      const double a = d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2], b = d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2];
+      const double phase = 2.0 * std::numbers::pi * (-a * dy + b * dx);
+      cs += wgt * std::cos(phase);
+      sn += wgt * std::sin(phase);
+      wsum += wgt;
+    }
+    if (wsum <= 0.0) break;
+    cs /= wsum; sn /= wsum;
+    const double len = std::sqrt(cs * cs + sn * sn);
+    // Renormalise where the cells agree (length above 0.5); below that double it, so the
+    // scale is continuous (a hard switch at 0.5 drew thin creases along its contour).
+    const double gain = len > 1e-9 ? std::min(2.0, 1.0 / len) : 2.0;
+    cs *= gain; sn *= gain;
+    const double mask = 1.0 - (1.0 - std::min(1.0, slope / 0.7)) * (1.0 - std::min(1.0, slope / 0.7));  // Ease-out in slope.
+    const double depth = share * (o < 3 ? 0.06 : 0.035) * width * mask;
+    h += depth * cs;
+    // The gully's own slope, across the downhill direction, steers the finer octaves.
+    const double across = -depth * 2.0 * std::numbers::pi / width * sn;
+    gx += across * -dy;
+    gy += across * dx;
+    sx += 0.33 * across * -dy;
+    sy += 0.33 * across * dx;
+    width *= 0.5;
+  }
+  return h;
+}
+
 Vec3f face_direction_f(int face, float s, float t) {
   const float a = std::tan(s * 0.78539816339744831f), b = std::tan(t * 0.78539816339744831f);
   Vec3f v;

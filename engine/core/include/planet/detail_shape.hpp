@@ -36,6 +36,13 @@ inline constexpr int rebase_level = 16;  // From here down the GPU path rebases 
 
 [[nodiscard]] double shape_height(const ShapeInputs& in, const Vec3d& unit, unsigned octaves, const ShapeParams& params);
 
+// Mountain landforms (CPU reference, experiment): a domain-warped ridged multifractal whose
+// weight feedback keeps valley floors smooth and puts the fine detail on ridges, the way
+// erosion does. amp_m is the local relief (from the master's orogeny); spacing_m is the
+// vertex spacing, which sets how many octaves show (the last one fades in, so detail grows
+// continuously with level). Wavelengths run from 30 km down. Mean over a range is near 0.
+[[nodiscard]] double mountain_height(const Vec3d& unit, double amp_m, double radius_m, double spacing_m, std::uint32_t seed);
+
 // Per-tile constants for the GPU path, computed on the CPU in double precision.
 struct TileFrame {
   int face = 0, level = 0;
