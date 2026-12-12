@@ -7,6 +7,7 @@
 // shadows) on this Mac? It is not the streaming renderer: tiles are built once on the CPU.
 // Without lat/lon it picks the highest coastal range in the master. Run again to replace.
 #include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -20,10 +21,15 @@
 #include "HAL/PlatformTime.h"
 #include "LevelEditorViewport.h"
 #include "Logging/LogMacros.h"
+#include "EngineUtils.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "planet/world_master.hpp"
@@ -40,6 +46,35 @@ namespace
 using planet::tectonics::Vec3;
 IConsoleObject* SpikeCommand = nullptr;
 TWeakObjectPtr<AActor> Owned;
+TArray<TWeakObjectPtr<AActor>> Hidden;  // The level's own sky, sun, clouds, fog and ground, hidden while the spike runs.
+TStrongObjectPtr<UMaterial> LitVertexColor;
+
+void RestoreHidden()
+{
+    for (const TWeakObjectPtr<AActor>& H : Hidden)
+        if (H.IsValid()) H->SetIsTemporarilyHiddenInEditor(false);
+    Hidden.Reset();
+}
+
+// A lit, rough material whose base colour is the vertex colour (the engine's debug vertex
+// colour material is unlit, which shows no relief, shading or shadows).
+UMaterial* GetLitVertexColor()
+{
+    if (LitVertexColor.IsValid()) return LitVertexColor.Get();
+    UMaterial* Mat = NewObject<UMaterial>(GetTransientPackage(), TEXT("PlanetSpikeLitVertexColor"), RF_Transient);
+    UMaterialExpressionVertexColor* Vc = NewObject<UMaterialExpressionVertexColor>(Mat);
+    UMaterialExpressionConstant* Rough = NewObject<UMaterialExpressionConstant>(Mat);
+    Rough->R = 0.85f;
+    Mat->GetExpressionCollection().AddExpression(Vc);
+    Mat->GetExpressionCollection().AddExpression(Rough);
+    Mat->GetEditorOnlyData()->BaseColor.Connect(0, Vc);
+    Mat->GetEditorOnlyData()->Roughness.Connect(0, Rough);
+    Mat->bUsedWithStaticLighting = false;
+    Mat->PreEditChange(nullptr);
+    Mat->PostEditChange();
+    LitVertexColor.Reset(Mat);
+    return Mat;
+}
 
 FVector3d ToD(const Vec3& V) { return FVector3d(V[0], V[1], V[2]); }
 
@@ -121,7 +156,25 @@ void RunSpike(const TArray<FString>& Args)
     };
 
     if (Owned.IsValid()) { World->EditorDestroyActor(Owned.Get(), false); Owned.Reset(); }
+    RestoreHidden();
     const bool Dirty = World->GetOutermost()->IsDirty();
+    // Hide the open level's own sky, lights, clouds, fog and ground so only the spike lights the
+    // scene and no template landscape overlaps the patch.
+    for (TActorIterator<AActor> It(World); It; ++It)
+    {
+        AActor* Other = *It;
+        const FString Name = Other->GetClass()->GetName();
+        bool Conflicts = Name.Contains(TEXT("Landscape")) || Name.Contains(TEXT("Sky")) || Name.Contains(TEXT("Water"));
+        TInlineComponentArray<UActorComponent*> Comps(Other);
+        for (UActorComponent* C : Comps)
+            Conflicts = Conflicts || C->IsA<USkyAtmosphereComponent>() || C->IsA<UVolumetricCloudComponent>() || C->IsA<ULightComponentBase>() ||
+                        C->IsA<UExponentialHeightFogComponent>();
+        if (Conflicts && !Other->IsTemporarilyHiddenInEditor())
+        {
+            Other->SetIsTemporarilyHiddenInEditor(true);
+            Hidden.Add(Other);
+        }
+    }
     FActorSpawnParameters SP;
     SP.ObjectFlags = RF_Transient | RF_TextExportTransient;
     SP.bTemporaryEditorActor = true;
@@ -135,7 +188,9 @@ void RunSpike(const TArray<FString>& Args)
     Root->RegisterComponent();
     auto Add = [&](UActorComponent* C) { A->AddInstanceComponent(C); if (auto* S = Cast<USceneComponent>(C)) S->SetupAttachment(Root); C->RegisterComponent(); };
 
-    UMaterialInterface* VertexColor = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
+    UMaterialInterface* VertexColor = GetLitVertexColor();
+    FBox Bounds(ForceInit);
+    int32 Components = 0;
     const int32 Side = int32(tile_quads) + 1;
     double PeakM = -1e9;
     FVector3d PeakLocal = FVector3d::ZeroVector;
@@ -201,6 +256,9 @@ void RunSpike(const TArray<FString>& Args)
             C->SetEnableRaytracing(true);
             C->SetShadowsEnabled(true);
             Add(C);
+            C->UpdateBounds();
+            Bounds += C->Bounds.GetBox();
+            ++Components;
         }
 
     // Sun: the real 0.53 degree disc, 25 degrees up from the south-east for long shadows.
@@ -251,8 +309,10 @@ void RunSpike(const TArray<FString>& Args)
     if (!Dirty) World->GetOutermost()->SetDirtyFlag(false);
     auto Cvar = [](const TCHAR* Name) { IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetString() : FString(TEXT("missing")); };
     const FString Json = FString::Printf(
-        TEXT("{\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"vertex_color_material\":%s,")
+        TEXT("{\"components\":%d,\"bounds_min_km\":[%.2f,%.2f,%.2f],\"bounds_max_km\":[%.2f,%.2f,%.2f],\"peak_local_km\":[%.2f,%.2f,%.2f],\"eye_km\":[%.2f,%.2f,%.2f],\"hidden_level_actors\":%d,\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"lit_material\":%s,")
         TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"rhi\":\"%s\"}"),
+        Components, Bounds.Min.X / 1e5, Bounds.Min.Y / 1e5, Bounds.Min.Z / 1e5, Bounds.Max.X / 1e5, Bounds.Max.Y / 1e5, Bounds.Max.Z / 1e5,
+        PeakLocal.X / 1e5, PeakLocal.Y / 1e5, PeakLocal.Z / 1e5, Eye.X / 1e5, Eye.Y / 1e5, Eye.Z / 1e5, Hidden.Num(),
         Level, Tiles * Tiles, Vertices, PeakM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
         VertexColor ? TEXT("true") : TEXT("false"), GRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
         *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")),
@@ -273,6 +333,8 @@ void UnregisterPlanetLitTerrainSpike()
 {
     if (Owned.IsValid() && Owned->GetWorld()) Owned->GetWorld()->EditorDestroyActor(Owned.Get(), false);
     Owned.Reset();
+    RestoreHidden();
+    LitVertexColor.Reset();
     if (SpikeCommand)
     {
         IConsoleManager::Get().UnregisterConsoleObject(SpikeCommand);
