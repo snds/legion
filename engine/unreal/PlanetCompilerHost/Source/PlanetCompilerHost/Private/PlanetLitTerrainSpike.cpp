@@ -280,7 +280,6 @@ void RunSpike(const TArray<FString>& Args)
     Sun->SetDynamicShadowCascades(4);
     Add(Sun);
     const float SunElevation = Args.Num() > 5 ? FCString::Atof(*Args[5]) : 5.0f;  // Low sun: long shadows across the range.
-    Sun->SetWorldRotation(FRotator(-SunElevation, 135.0, 0.0));
 
     USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
     Sky->SetBottomRadius(float(R / 1000.0));
@@ -309,6 +308,10 @@ void RunSpike(const TArray<FString>& Args)
     // Camera: 6 km south-west of the peak, 150 m above its summit, looking across the range
     // towards it (the patch's highest point, so the eye clears all nearby ground).
     const FVector3d Eye = PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0);
+    // Sun ahead of the camera and 60 degrees to its right, so ridges cast their shadows
+    // towards and across the view (a sun behind the camera hides every cast shadow).
+    const double ViewYaw = (PeakLocal - Eye).Rotation().Yaw;
+    Sun->SetWorldRotation(FRotator(-SunElevation, ViewYaw + 180.0 - 60.0, 0.0));
     for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
         if (Client && Client->IsPerspective())
         {
