@@ -1,0 +1,5 @@
+// Unreal entry for the World Engine detail tile kernel (FDetailTileCS in the host).
+// The shader directory is mapped to /PlanetCore by the PlanetCompilerShaders module.
+#include "/Engine/Public/Platform.ush"
+#include "/PlanetCore/DetailShape.ush"
+#include "/PlanetCore/DetailTileKernel.ush"

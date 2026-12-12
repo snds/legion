@@ -155,6 +155,21 @@ Vec3d unit_at(int face, double s, double t) {
 
 Vec3d face_direction(int face, double s, double t) { return unit_at(face, s, t); }
 
+Vec3f face_direction_f(int face, float s, float t) {
+  const float a = std::tan(s * 0.78539816339744831f), b = std::tan(t * 0.78539816339744831f);
+  Vec3f v;
+  switch (face) {
+    case 0: v = {1, a, b}; break;
+    case 1: v = {-1, -a, b}; break;
+    case 2: v = {-a, 1, b}; break;
+    case 3: v = {a, -1, b}; break;
+    case 4: v = {a, b, 1}; break;
+    default: v = {a, -b, -1}; break;
+  }
+  const float inv = 1.0f / std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+  return {v[0] * inv, v[1] * inv, v[2] * inv};
+}
+
 double shape_height(const ShapeInputs& in, const Vec3d& unit, unsigned octaves, const ShapeParams& params) {
   octaves = std::min(octaves, max_shape_octaves);
   const Vec3d base = scale3(unit, params.base_freq);
@@ -276,7 +291,8 @@ float shape_height_gpu(const std::array<float, 4>& in, const Vec3f& unit, float 
       for (int s = 0; s < 3; ++s) {
         // The coast sum's first taylor_octaves come from the frame's expansion instead.
         const unsigned first = s == 0 ? frame.taylor_octaves : 0u;
-        float amp = std::ldexp(0.5f, -static_cast<int>(first)), gain = std::pow(float(octave_gain), float(first));
+        float amp = 0.5f, gain = 1.0f;
+        for (unsigned k = 0; k < first; ++k) { amp *= 0.5f; gain *= float(octave_gain); }  // As the shader does.
         for (unsigned o = first; o < octaves; ++o) {
           const auto& a = frame.anchors[s][o];
           std::array<std::int32_t, 3> cell{};
@@ -297,6 +313,34 @@ float shape_height_gpu(const std::array<float, 4>& in, const Vec3f& unit, float 
   // in[] are offsets from the tile-centre inputs: land fraction, land and sea relief, edit.
   const Rel<float> r{frame.c_ref, frame.taylor_octaves ? c_taylor : 0.0f, in[0], frame.land_m_ref, in[1], frame.sea_m_ref, in[2], in[3], frame.off_land, frame.off_sea};
   return compose<float>(r, sums[0], fine[0], sums[1] + fine[1], sums[2] + fine[2], octaves > 0, frame.coast_amp);
+}
+
+GpuTileFrame pack_gpu_frame(const TileFrame& f, unsigned octaves, const ShapeParams& params) {
+  GpuTileFrame g{};
+  g.level = static_cast<std::uint32_t>(f.level);
+  g.taylor_octaves = f.taylor_octaves;
+  g.octaves = std::min(octaves, max_shape_octaves);
+  g.seed = params.seed;
+  g.base_freq = static_cast<float>(params.base_freq);
+  g.coast_amp = f.coast_amp;
+  g.c_ref = f.c_ref; g.c_s = f.c_s; g.c_t = f.c_t; g.c_ss = f.c_ss; g.c_st = f.c_st; g.c_tt = f.c_tt;
+  g.land_m_ref = f.land_m_ref; g.sea_m_ref = f.sea_m_ref; g.off_land = f.off_land; g.off_sea = f.off_sea;
+  for (int k = 0; k < 3; ++k) {
+    g.js[k] = f.js[k]; g.jt[k] = f.jt[k]; g.hss[k] = f.hss[k]; g.hst[k] = f.hst[k]; g.htt[k] = f.htt[k];
+    g.warp_s[k] = f.warp_s[k]; g.warp_t[k] = f.warp_t[k]; g.warp_ss[k] = f.warp_ss[k]; g.warp_st[k] = f.warp_st[k]; g.warp_tt[k] = f.warp_tt[k];
+  }
+  g.face = f.face;
+  g.s0 = static_cast<float>(f.s0);
+  g.t0 = static_cast<float>(f.t0);
+  g.size = static_cast<float>(std::ldexp(2.0, -f.level));
+  g.h_ref = f.h_ref;
+  for (int s = 0; s < 3; ++s)
+    for (unsigned o = 0; o < max_shape_octaves; ++o)
+      for (int k = 0; k < 3; ++k) {
+        g.cell[s][o][k] = f.anchors[s][o].cell[k];
+        g.frac[s][o][k] = f.anchors[s][o].frac[k];
+      }
+  return g;
 }
 
 }  // namespace planet::world

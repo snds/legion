@@ -1,0 +1,191 @@
+// World Engine detail shape, GPU side: a line-for-line port of shape_height_gpu in
+// core/src/detail_shape.cpp. The C++ float mirror is the specification; the tests hold both
+// to the double reference (world-master-api gpu_precision, scripts/check-detail-shader.py).
+// Plain HLSL with no engine includes, so Unreal (DXC / Metal via ShaderConductor) and the
+// glslang check in CI compile the same text.
+#pragma once
+
+#define DETAIL_MAX_OCTAVES 24
+#define DETAIL_REBASE_LEVEL 16
+#define DETAIL_FINE_OCTAVE 6
+#define DETAIL_TILE_QUADS 32
+#define DETAIL_OCTAVE_GAIN 2.03
+#define DETAIL_OCTAVE_SEED_STEP 7919u
+#define DETAIL_PI_4 0.78539816339744831
+
+// Mirrors planet::world::GpuTileFrame (core/include/planet/detail_shape.hpp). Keep in step.
+// Scalars only: float3 members would be aligned differently by DXC, SPIR-V and Metal.
+struct FDetailTile
+{
+	uint Level, TaylorOctaves, Octaves, Seed;
+	float BaseFreq, CoastAmp, CRef, CS, CT, CSS, CST, CTT;
+	float LandRef, SeaRef, OffLand, OffSea;
+	float Js[3], Jt[3], Hss[3], Hst[3], Htt[3];
+	float WarpS[3], WarpT[3], WarpSS[3], WarpST[3], WarpTT[3];
+	int Face;
+	float S0, T0, Size;
+	float HRef, Pad0, Pad1, Pad2;
+	int Cell[3 * DETAIL_MAX_OCTAVES * 3];   // [(sum * 24 + octave) * 3 + axis]
+	float Frac[3 * DETAIL_MAX_OCTAVES * 3];
+};
+#define DETAIL_V3(a) float3(a[0], a[1], a[2])
+
+static const uint DetailSumSeed[3] = { 0u, 99u, 199u };
+static const float DetailSumScale[3] = { 1.0, 3.0, 4.0 };
+
+// PCG3D hash (Jarzynski and Olano 2020); 32-bit integer maths, identical to the CPU.
+uint3 DetailPcg3d(uint3 v)
+{
+	v = v * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> 16u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	return v;
+}
+
+float DetailGrad(uint v) { return float(int(v >> 16) - 32768) * (1.0 / 32768.0); }
+
+float DetailCorner(int3 c, uint Seed, float3 d)
+{
+	uint3 h = DetailPcg3d(uint3(asuint(c.x) + Seed * 0x9E3779B9u, asuint(c.y), asuint(c.z)));
+	return DetailGrad(h.x) * d.x + DetailGrad(h.y) * d.y + DetailGrad(h.z) * d.z;
+}
+
+float DetailFade(float t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); }
+float DetailLerp(float a, float b, float t) { return a + (b - a) * t; }
+
+// Gradient noise at an integer lattice cell plus a fractional offset.
+float DetailLatticeNoise(int3 c, float3 f, uint Seed)
+{
+	float u = DetailFade(f.x), v = DetailFade(f.y), w = DetailFade(f.z);
+	float x00 = DetailLerp(DetailCorner(c, Seed, f), DetailCorner(c + int3(1, 0, 0), Seed, f - float3(1, 0, 0)), u);
+	float x10 = DetailLerp(DetailCorner(c + int3(0, 1, 0), Seed, f - float3(0, 1, 0)), DetailCorner(c + int3(1, 1, 0), Seed, f - float3(1, 1, 0)), u);
+	float x01 = DetailLerp(DetailCorner(c + int3(0, 0, 1), Seed, f - float3(0, 0, 1)), DetailCorner(c + int3(1, 0, 1), Seed, f - float3(1, 0, 1)), u);
+	float x11 = DetailLerp(DetailCorner(c + int3(0, 1, 1), Seed, f - float3(0, 1, 1)), DetailCorner(c + int3(1, 1, 1), Seed, f - float3(1, 1, 1)), u);
+	return DetailLerp(DetailLerp(x00, x10, v), DetailLerp(x01, x11, v), w);
+}
+
+float DetailNoiseAt(float3 p, uint Seed)
+{
+	float3 fl = floor(p);
+	return DetailLatticeNoise(int3(fl), p - fl, Seed);
+}
+
+float3 DetailWarp(float3 Base, uint Seed)
+{
+	const float3 Offset[3] = { float3(11.3, 0, 0), float3(0, 7.1, 0), float3(0, 0, 3.7) };
+	float3 w = 0;
+	[unroll] for (int c = 0; c < 3; ++c)
+	{
+		float sum = 0.0, amp = 0.5;
+		float3 q = Base + Offset[c];
+		[unroll] for (uint o = 0; o < 3; ++o)
+		{
+			sum += amp * DetailNoiseAt(q, Seed + 1u + uint(c) + o * DETAIL_OCTAVE_SEED_STEP);
+			amp *= 0.5;
+			q *= DETAIL_OCTAVE_GAIN;
+		}
+		w[c] = sum / 0.875;
+	}
+	return w;
+}
+
+// Unit direction at equal-angle face coordinates (planet::world::face_direction).
+float3 DetailFaceDirection(int Face, float S, float T)
+{
+	float a = tan(S * DETAIL_PI_4), b = tan(T * DETAIL_PI_4);
+	float3 v;
+	if (Face == 0) v = float3(1, a, b);
+	else if (Face == 1) v = float3(-1, -a, b);
+	else if (Face == 2) v = float3(-a, 1, b);
+	else if (Face == 3) v = float3(a, -1, b);
+	else if (Face == 4) v = float3(a, b, 1);
+	else v = float3(a, -b, -1);
+	return v * rsqrt(dot(v, v));
+}
+
+// Height above Tile.HRef. In holds the vertex's inputs minus the tile-centre inputs:
+// land fraction, land relief, sea relief, edit. Ds, Dt are face-coordinate offsets from the
+// tile centre; Unit is the vertex direction (used below the rebase level).
+float DetailShapeHeight(FDetailTile Tile, float4 In, float3 Unit, float Ds, float Dt)
+{
+	float Sums[3] = { 0.0, 0.0, 0.0 };
+	float Fine[3] = { 0.0, 0.0, 0.0 };
+	uint Octaves = min(Tile.Octaves, (uint)DETAIL_MAX_OCTAVES);
+	if (Octaves > 0)
+	{
+		if (Tile.Level < DETAIL_REBASE_LEVEL)
+		{
+			float3 Base = Unit * Tile.BaseFreq;
+			float3 W = DetailWarp(Base, Tile.Seed);
+			float3 P[3] = { Base + W * 0.8, Base * DetailSumScale[1], Base * DetailSumScale[2] };
+			[unroll] for (int s = 0; s < 3; ++s)
+			{
+				float Amp = 0.5;
+				float3 Q = P[s];
+				for (uint o = 0; o < Octaves; ++o)
+				{
+					float n = Amp * DetailNoiseAt(Q, Tile.Seed + DetailSumSeed[s] + o * DETAIL_OCTAVE_SEED_STEP);
+					if (o >= DETAIL_FINE_OCTAVE) Fine[s] += n; else Sums[s] += n;
+					Amp *= 0.5;
+					Q *= DETAIL_OCTAVE_GAIN;
+				}
+			}
+		}
+		else
+		{
+			// Rebased on the tile centre: tiny float offsets added to the CPU's anchors.
+			float3 Du = DETAIL_V3(Tile.Js) * Ds + DETAIL_V3(Tile.Jt) * Dt + 0.5 * (DETAIL_V3(Tile.Hss) * Ds * Ds + 2.0 * DETAIL_V3(Tile.Hst) * Ds * Dt + DETAIL_V3(Tile.Htt) * Dt * Dt);
+			float3 Dw = DETAIL_V3(Tile.WarpS) * Ds + DETAIL_V3(Tile.WarpT) * Dt + 0.5 * (DETAIL_V3(Tile.WarpSS) * Ds * Ds + 2.0 * DETAIL_V3(Tile.WarpST) * Ds * Dt + DETAIL_V3(Tile.WarpTT) * Dt * Dt);
+			float3 DBase = Du * Tile.BaseFreq;
+			float3 Delta[3] = { DBase + Dw * 0.8, DBase * DetailSumScale[1], DBase * DetailSumScale[2] };
+			[unroll] for (int s = 0; s < 3; ++s)
+			{
+				// The coast sum's first TaylorOctaves come from the tile's expansion.
+				uint First = s == 0 ? Tile.TaylorOctaves : 0u;
+				float Amp = 0.5, Gain = 1.0;
+				for (uint k = 0; k < First; ++k) { Amp *= 0.5; Gain *= DETAIL_OCTAVE_GAIN; }
+				for (uint o = First; o < Octaves; ++o)
+				{
+					uint i = (uint(s) * DETAIL_MAX_OCTAVES + o) * 3;
+					float3 Sum = float3(Tile.Frac[i], Tile.Frac[i + 1], Tile.Frac[i + 2]) + Delta[s] * Gain;
+					float3 Fl = floor(Sum);
+					int3 Anchor = int3(Tile.Cell[i], Tile.Cell[i + 1], Tile.Cell[i + 2]);
+					float n = Amp * DetailLatticeNoise(Anchor + int3(Fl), Sum - Fl, Tile.Seed + DetailSumSeed[s] + o * DETAIL_OCTAVE_SEED_STEP);
+					if (s == 0 || o >= DETAIL_FINE_OCTAVE) Fine[s] += n; else Sums[s] += n;
+					Amp *= 0.5;
+					Gain *= DETAIL_OCTAVE_GAIN;
+				}
+			}
+		}
+	}
+	float CTaylor = Tile.TaylorOctaves > 0
+		? Tile.CS * Ds + Tile.CT * Dt + 0.5 * (Tile.CSS * Ds * Ds + 2.0 * Tile.CST * Ds * Dt + Tile.CTT * Dt * Dt) : 0.0;
+
+	// compose(): smoothstep(k) * R - R written as -(1 - k)^2 (1 + 2k) * R, so large terms
+	// cancel before rounding.
+	float C = ((Tile.CRef + CTaylor) + Tile.CoastAmp * Sums[0]) + (In.x + Tile.CoastAmp * Fine[0]);
+	bool Land = C >= 0.0;
+	float K = min(1.0, abs(C) / 0.25);
+	float Rest = (1.0 - K) * (1.0 - K) * (1.0 + 2.0 * K);
+	float Ramp = 20.0 * min(1.0, abs(C) / 0.05);
+	bool Detail = Octaves > 0;
+	float H;
+	if (Land)
+	{
+		H = (Ramp + (Tile.OffLand - Rest * Tile.LandRef)) + (1.0 - Rest) * In.y;
+		if (Detail) H += 0.15 * (Tile.LandRef + In.y) * K * (Sums[1] + Fine[1]);
+	}
+	else
+	{
+		H = (-Ramp + (Tile.OffSea - Rest * Tile.SeaRef)) + (1.0 - Rest) * In.z;
+		if (Detail) H += 0.06 * abs(Tile.SeaRef + In.z) * K * (Sums[2] + Fine[2]);
+	}
+	return H + In.w;
+}
+
+// Vertex (I, J) of a tile, 0..DETAIL_TILE_QUADS: face-coordinate offsets from the centre.
+float2 DetailVertexOffset(FDetailTile Tile, uint I, uint J)
+{
+	return (float2(I, J) - DETAIL_TILE_QUADS * 0.5) * (Tile.Size / DETAIL_TILE_QUADS);
+}

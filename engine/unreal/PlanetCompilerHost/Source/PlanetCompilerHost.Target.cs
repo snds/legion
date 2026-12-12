@@ -9,5 +9,6 @@ public class PlanetCompilerHostTarget : TargetRules
         IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
         CppStandard = CppStandardVersion.Cpp20;
         ExtraModuleNames.Add("PlanetCompilerHost");
+        ExtraModuleNames.Add("PlanetCompilerShaders");
     }
 }
