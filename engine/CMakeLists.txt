@@ -9,7 +9,7 @@ include(CTest)
 add_library(planet_core STATIC core/src/core.cpp core/src/history.cpp core/src/global.cpp core/src/catchment.cpp core/src/terrain.cpp core/src/terrain_view.cpp core/src/scale_globe.cpp core/src/scale_transition.cpp core/src/scale_morph.cpp core/src/scale_morph_upload.cpp
   core/src/scale_morph_color.cpp
   core/src/scale_morph_snapshot.cpp core/src/scale_morph_retirement.cpp core/src/scale_morph_upload_plan.cpp core/src/scale_morph_step.cpp core/src/scale_morph_requests.cpp core/src/scale_morph_start.cpp core/src/scale_morph_compact.cpp core/src/scale_morph_step_field.cpp core/src/scale_morph_continuity_field.cpp
-  core/src/tectonics.cpp core/src/world_master.cpp)
+  core/src/tectonics.cpp core/src/world_master.cpp core/src/detail_shape.cpp)
 target_include_directories(planet_core SYSTEM PRIVATE third_party/boost-1.88.0/include)
 set_source_files_properties(core/src/scale_morph.cpp PROPERTIES COMPILE_DEFINITIONS BOOST_MP_STANDALONE)
 set_source_files_properties(core/src/terrain_view.cpp PROPERTIES COMPILE_OPTIONS

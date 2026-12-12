@@ -84,14 +84,16 @@ This is a coarse kinematic history for later baking stages. It is not a force-ba
 
 `planet/world_master.hpp` turns a W0 history into a planet stored as separate layers on one cube-sphere vertex grid. Water, loose cover and ice sit on top of the bedrock and are never baked into it.
 
-- **Layers:** bedrock, edit (for erosion later), cover thickness and kind, ice, liquid level and kind, wet mask, crust age, continental fraction, orogeny. File format `legion-world-master.v2` (`write_master` / `read_master`): fixed storage steps, neighbour prediction and deflate, about 11 MB for a 9.8 km master; v1 files still read.
+- **Layers:** bedrock, edit (for erosion later), cover thickness and kind, ice, liquid level and kind, wet mask, crust age, continental fraction, orogeny. File format `legion-world-master.v3` (`write_master` / `read_master`): fixed storage steps, neighbour prediction and deflate, about 16 MB for a 9.8 km master. v3 adds the detail inputs (land fraction, land and sea relief) and the detail seed and frequency; v1 and v2 files still read, but only v3 masters can drive `Detail`.
 - **Seams:** points on face edges and corners share one integer lattice key on every face, so they sample identically.
 - **Water:** the largest connected region below sea level is the ocean. A priority flood gives each vertex its spill level. Closed basins hold lakes as large as their catchment can feed.
-- **Detail:** `Detail::surface_m(direction, level)` is the analytic surface at that level's octaves plus the edit layer. Octaves telescope, so each level adds only finer detail. `continuous_level` and `MeshSampler::rendered_m` blend neighbouring levels, so a descent never pops.
+- **Detail:** `Detail::surface_m(direction, level)` is `shape_height` (`planet/detail_shape.hpp`) evaluated from the master's own inputs at that level's octaves, plus the edit layer. It needs only the master file, never the tectonic history. Octaves telescope, so each level adds only finer detail. `continuous_level` and `MeshSampler::rendered_m` blend neighbouring levels, so a descent never pops.
 
 ```sh
 ./build/core-release/planet-world --seed 1847 --res 1024 --frames 120 --size 320 --out build/world
 ```
 
-The tool writes `planet.lwm`, equirectangular layer maps, a blended descent and a planted hard-switch descent (`descent/`, `descent-hard-switch/`), and `summary.json` with bake time, size and pop scores. `world-master-api` checks lattice sharing, per-layer agreement across faces, ocean and lake rules, round-trip and determinism, continuity within and across faces, identical tile edges across a face edge, telescoping levels, pops, and that tiles take no shape from the vertex grid. Each detector is shown catching a planted defect first.
+- **GPU path:** `shape_height_gpu` is the float32 arithmetic the shader will run. From level 16 down it rebases noise on tile centres; it takes inputs and returns heights relative to the tile centre; and it carries the coast noise's long octaves as a per-tile expansion. Worst error against the double reference: 5 cm at level 8 (1.2 km vertices), 0.1 mm and a 0.05% grade at level 20 (7 cm vertices).
+
+The tool writes `planet.lwm`, equirectangular layer maps, a blended descent and a planted hard-switch descent (`descent/`, `descent-hard-switch/`), and `summary.json` with bake time, size and pop scores. `world-master-api` checks lattice sharing, per-layer agreement across faces, ocean and lake rules, round-trip and determinism, continuity within and across faces, identical tile edges across a face edge, telescoping levels, pops, that tiles take no shape from the vertex grid, GPU float precision by level, and that a one-cell island's outline does not show the tectonic grid's hexagon. Each detector is shown catching a planted defect first.
 

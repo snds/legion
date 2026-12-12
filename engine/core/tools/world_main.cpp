@@ -253,7 +253,7 @@ int main(int argc, char** argv) {
     const double read_ms = std::chrono::duration<double, std::milli>(clock::now() - tr0).count();
     if (reread.bedrock_m != master.bedrock_m || reread.liquid_level_m != master.liquid_level_m) throw std::runtime_error("master did not round-trip");
     write_layer_maps(master, dir, map_width);
-    const world::Detail detail(master, grid, field);
+    const world::Detail detail(master);
 
     // Put the camera's ground point exactly on the detailed shoreline: bisect from the coastal
     // water vertex towards nearby land at a fine level.

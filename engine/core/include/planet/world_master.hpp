@@ -5,8 +5,10 @@
 // ice, liquid level, and the crust record. Water and cover sit on top of the bedrock and are
 // never baked into it. Detail tiles at every level share one addressing scheme, so all layers
 // of a patch refine together, and each level is the level above plus one band of detail.
+#include "planet/detail_shape.hpp"
 #include "planet/tectonics.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -17,7 +19,7 @@
 namespace planet::world {
 using tectonics::Vec3;
 
-inline constexpr const char* master_format = "legion-world-master.v2";
+inline constexpr const char* master_format = "legion-world-master.v3";
 
 // ---- Cube addressing ---------------------------------------------------------------------
 // Lattice coordinates are integers in [-lattice_q, lattice_q] on each face. A point on a face
@@ -55,9 +57,14 @@ struct Master {
   double sea_level_m = 0.0;
   unsigned base_octaves = 0;  // Detail octaves already inside the stored surface.
   std::uint64_t seed = 0;
+  ShapeParams shape;             // Detail-shape noise seed and base frequency.
+  double cell_spacing_rad = 0.0; // Spacing of the history's cells; sets how many octaves a level shows.
   // One value per face vertex, face-major: face * (res+1)^2 + j * (res+1) + i.
   std::vector<float> bedrock_m;      // Solid rock, seafloor included.
   std::vector<float> edit_m;         // Later stages' changes to the analytic surface (W2 erosion).
+  // Smooth inputs of the detail shape. They are safe to interpolate: the sharp coastline is
+  // made per vertex from them, never interpolated itself.
+  std::vector<float> land_frac, land_relief_m, sea_relief_m;
   std::vector<float> cover_m;        // Loose cover thickness on top of the bedrock.
   std::vector<float> ice_m;          // Ice thickness on top of the cover (W2 fills this).
   std::vector<float> liquid_level_m; // Surface level of the nearest water body.
@@ -79,6 +86,7 @@ struct Master {
 struct LayerSample {
   double bedrock_m = 0, edit_m = 0, cover_m = 0, ice_m = 0, liquid_level_m = 0, wet = 0;
   double crust_age_myr = 0, continental = 0, orogeny_m = 0;
+  double land_frac = 0, land_relief_m = 0, sea_relief_m = 0;
   [[nodiscard]] double surface_m() const { return bedrock_m + cover_m + ice_m; }
   // Water level as drawn. Past a water body's shore the level sinks with the wet fade, so
   // where fine detail dips below the level, the water edge follows the terrain's own
@@ -88,7 +96,7 @@ struct LayerSample {
 enum class Filter { catmull_rom, nearest };  // nearest exists only as a planted defect for tests.
 [[nodiscard]] LayerSample sample_master(const Master& master, const Vec3& unit, Filter filter = Filter::catmull_rom);
 
-// v2 files store each layer at a fixed step (bedrock 1 m, water level 0.1 m, cover 0.5 m,
+// v3 files (v2 plus the detail inputs and shape parameters) store each layer at a fixed step (bedrock 1 m, water level 0.1 m, cover 0.5 m,
 // crust age 1 Myr, orogeny 10 m, masks 1/255), predicted from neighbouring vertices and deflated. The bake already snaps to these
 // steps, so a write and read returns exactly the baked master. v1 files still read.
 void quantize_layers(Master& master);
@@ -106,23 +114,23 @@ struct TileKey {
 [[nodiscard]] Key tile_vertex_key(const TileKey& tile, unsigned i, unsigned j);
 // Vertex spacing of a level in radians.
 [[nodiscard]] double level_spacing_rad(int level);
-// Octaves of analytic detail that a level can show without aliasing.
-[[nodiscard]] unsigned level_octaves(const tectonics::SurfaceField& field, double spacing_rad);
+// Octaves of analytic detail that a vertex spacing can show without aliasing.
+[[nodiscard]] unsigned level_octaves(double cell_spacing_rad, double spacing_rad);
 
-// Generates detail for any level: the analytic surface at that level's octaves, plus the
-// master's edit layer. Shapes are never rebuilt from the master's vertex grid, so sharp
-// features such as the shoreline never show the grid. Octaves telescope, so each level is
-// the one above it plus one band of finer detail; coarse shapes never change while zooming.
+// Generates detail for any level from the master alone: the detail shape applied to the
+// master's smooth inputs, at that level's octaves. Shapes are never interpolated from the
+// master's vertex grid, so sharp features such as the shoreline never show the grid.
+// Octaves telescope, so each level is the one above it plus one band of finer detail.
 class Detail {
  public:
-  Detail(const Master& master, const tectonics::Grid& grid, const tectonics::SurfaceField& field);
+  explicit Detail(const Master& master);
   [[nodiscard]] double surface_m(const Vec3& unit, int level) const;
+  [[nodiscard]] ShapeInputs inputs(const Vec3& unit) const;
+  [[nodiscard]] unsigned octaves(int level) const { return octaves_.at(static_cast<std::size_t>(std::clamp(level, 0, max_level))); }
   [[nodiscard]] const Master& master() const { return master_; }
 
  private:
   const Master& master_;
-  const tectonics::Grid& grid_;
-  const tectonics::SurfaceField& field_;
   std::array<unsigned, max_level + 1> octaves_{};
 };
 
