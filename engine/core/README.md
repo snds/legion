@@ -99,3 +99,17 @@ This is a coarse kinematic history for later baking stages. It is not a force-ba
 
 The tool writes `planet.lwm`, equirectangular layer maps, a blended descent and a planted hard-switch descent (`descent/`, `descent-hard-switch/`), and `summary.json` with bake time, size and pop scores. `world-master-api` checks lattice sharing, per-layer agreement across faces, ocean and lake rules, round-trip and determinism, continuity within and across faces, identical tile edges across a face edge, telescoping levels, pops, that tiles take no shape from the vertex grid, GPU float precision by level, and that a one-cell island's outline does not show the tectonic grid's hexagon. Each detector is shown catching a planted defect first.
 
+
+## World Engine streaming: camera traversal simulator (experiment)
+
+`planet/tile_stream.hpp` replays a camera path frame by frame through tile selection and a bounded tile cache, and reports what a renderer would show. It decides which tiles to generate; the GPU kernels above generate them.
+
+- **Selection:** quadtree descent by `continuous_level` at each tile's nearest possible ground, with a horizon test and a 16:9 frustum. `HeightBounds::from_master` gives each level-6 tile its highest ground (plus a 300 m detail margin), so tiles behind the horizon are skipped and tall peaks beyond it are kept.
+- **Scheduling:** a per-frame generation budget, coarse levels first, then nearest. Levels 0–2 are always resident, so no leaf is ever without a fallback. Look-ahead prefetch extrapolates the camera's motion and turn rate; an all-around ring one level coarser covers fast turns. LRU eviction never drops this frame's tiles.
+- **Measures:** per frame, leaves drawn, shortfall (levels between a leaf and the deepest resident ancestor shown in its place), share at full detail, holes, tiles generated and evicted, and CPU time.
+
+```sh
+./build/core-release/planet-stream --master build/world/planet.lwm --out build/stream
+```
+
+Paths: `descent` (3,000 km to 2 m), `low_flight` (300 m at 1 km/s), `rapid_turns` (50 m, 360°/s, reversing), `teleport` (unannounced jump to the far side), `ground_walk` (1.8 m at 5 m/s). With a master, paths follow the local ground. `tile-stream-api` checks the quadtree, the horizon bound (a planted flat bound hides an 8 km peak 250 km away), budget, capacity and holes, and that each planted defect (no ring, no look-ahead, starved capacity, nearest-first order) is caught.
