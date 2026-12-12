@@ -10,6 +10,8 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -312,6 +314,22 @@ void RunSpike(const TArray<FString>& Args)
     // towards and across the view (a sun behind the camera hides every cast shadow).
     const double ViewYaw = (PeakLocal - Eye).Rotation().Yaw;
     Sun->SetWorldRotation(FRotator(-SunElevation, ViewYaw + 180.0 - 60.0, 0.0));
+    // Shadow probe (7th argument "probe"): a 300 m square, 3 km tall pillar halfway along the
+    // view, standing on the terrain's peak height. If the terrain receives sun shadows, the
+    // pillar's shadow must lie across it; if it does not, shadows never reach the terrain.
+    bool bProbe = Args.Num() > 6 && Args[6] == TEXT("probe");
+    if (bProbe)
+        if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+        {
+            UStaticMeshComponent* Pillar = NewObject<UStaticMeshComponent>(A);
+            Pillar->SetStaticMesh(Cube);
+            Pillar->SetMobility(EComponentMobility::Movable);
+            Pillar->SetCastShadow(true);
+            Add(Pillar);
+            const FVector3d Mid = (Eye + PeakLocal) * 0.5;
+            Pillar->SetWorldLocation(FVector3d(Mid.X, Mid.Y, PeakLocal.Z - 150000.0));
+            Pillar->SetWorldScale3D(FVector(300.0, 300.0, 3000.0));  // The basic cube is 1 m.
+        }
     for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
         if (Client && Client->IsPerspective())
         {
@@ -325,12 +343,12 @@ void RunSpike(const TArray<FString>& Args)
     auto Cvar = [](const TCHAR* Name) { IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetString() : FString(TEXT("missing")); };
     const FString Json = FString::Printf(
         TEXT("{\"components\":%d,\"bounds_min_km\":[%.2f,%.2f,%.2f],\"bounds_max_km\":[%.2f,%.2f,%.2f],\"peak_local_km\":[%.2f,%.2f,%.2f],\"eye_km\":[%.2f,%.2f,%.2f],\"hidden_level_actors\":%d,\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"lit_material\":%s,")
-        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"sun_elevation_deg\":%.1f,\"rhi\":\"%s\"}"),
+        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"sun_elevation_deg\":%.1f,\"sun_yaw_deg\":%.1f,\"view_yaw_deg\":%.1f,\"probe\":%s,\"rhi\":\"%s\"}"),
         Components, Bounds.Min.X / 1e5, Bounds.Min.Y / 1e5, Bounds.Min.Z / 1e5, Bounds.Max.X / 1e5, Bounds.Max.Y / 1e5, Bounds.Max.Z / 1e5,
         PeakLocal.X / 1e5, PeakLocal.Y / 1e5, PeakLocal.Z / 1e5, Eye.X / 1e5, Eye.Y / 1e5, Eye.Z / 1e5, Hidden.Num(),
         Level, Tiles * Tiles, Vertices, PeakM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
         VertexColor ? TEXT("true") : TEXT("false"), GRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
-        *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")), SunElevation,
+        *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")), SunElevation, Sun->GetComponentRotation().Yaw, ViewYaw, bProbe ? TEXT("true") : TEXT("false"),
         GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"));
     FFileHelper::SaveStringToFile(Json, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlanetLitTerrainSpike.json")));
     UE_LOG(LogPlanetLitSpike, Display, TEXT("LitTerrainSpike: %s"), *Json);
