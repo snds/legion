@@ -153,7 +153,10 @@ struct SurfaceField {
 [[nodiscard]] SurfaceField bake_surface(const World& world, const Grid& grid);
 // Elevation in metres at a unit direction. `octaves` adds fractal coast and relief detail
 // below the grid spacing (0 = smooth field only).
+// Octaves telescope: each extra octave adds a finer band and leaves coarser ones unchanged.
 [[nodiscard]] double sample_surface(const SurfaceField& field, const Grid& grid, const Vec3& unit, unsigned octaves = 5);
+// Any per-cell value, interpolated with the same triangle weights as the surface.
+[[nodiscard]] double sample_cells(const std::vector<double>& values, const Grid& grid, const Vec3& unit);
 
 // FNV-1a over plate, crust and quantised elevation, for determinism checks.
 [[nodiscard]] std::uint64_t fingerprint(const World& world);

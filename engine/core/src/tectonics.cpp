@@ -820,6 +820,20 @@ double fbm(const Vec3& p, std::uint64_t seed, unsigned octaves) {
   return norm > 0.0 ? sum / norm : 0.0;
 }
 
+// Fractal sum with a fixed normalisation (the infinite series' total, 1.0), so adding an
+// octave adds finer detail without rescaling the coarser ones. Detail levels then telescope:
+// level L+1 is level L plus one band, which keeps coastlines from swimming during zoom.
+double fbm_detail(const Vec3& p, std::uint64_t seed, unsigned octaves) {
+  double sum = 0.0, amp = 0.5;
+  Vec3 q = p;
+  for (unsigned o = 0; o < octaves; ++o) {
+    sum += amp * noise3(q, seed + o * 7919);
+    amp *= 0.5;
+    q = scale(q, 2.03);
+  }
+  return sum;
+}
+
 // Barycentric weights of `d` in the grid's local triangle fan: (centre, a, b) and weights.
 struct Bary { unsigned i, a, b; double wi, wa, wb; };
 Bary locate(const Grid& grid, const Vec3& d) {
@@ -931,21 +945,27 @@ double sample_surface(const SurfaceField& f, const Grid& grid, const Vec3& d, un
     const Vec3 p = scale(d, freq);
     const Vec3 warp{fbm(add(p, Vec3{11.3, 0.0, 0.0}), f.seed + 1, 3), fbm(add(p, Vec3{0.0, 7.1, 0.0}), f.seed + 2, 3),
                     fbm(add(p, Vec3{0.0, 0.0, 3.7}), f.seed + 3, 3)};
-    land += 0.35 * fbm(add(p, scale(warp, 0.8)), f.seed, octaves);
+    land += 0.35 * fbm_detail(add(p, scale(warp, 0.8)), f.seed, octaves);
   }
   const double lm = interp(f.land_m), sm = interp(f.sea_m);
-  // Distance from the coast in field units sets how fast each side leaves sea level.
+  // Distance from the coast in field units sets how fast each side leaves sea level. Both
+  // sides pass through 0 m at the coast, so the shore is a slope, never a step.
   const double c = land - 0.5;
   if (c >= 0.0) {
     const double k = std::min(1.0, c / 0.25);
-    double h = 5.0 + k * k * (3.0 - 2.0 * k) * lm;
-    if (octaves > 0) h += 0.15 * lm * k * fbm(scale(d, freq * 3.0), f.seed + 99, octaves);
-    return std::max(1.0, h);
+    double h = 20.0 * std::min(1.0, c / 0.05) + k * k * (3.0 - 2.0 * k) * lm;
+    if (octaves > 0) h += 0.15 * lm * k * fbm_detail(scale(d, freq * 3.0), f.seed + 99, octaves);
+    return h;
   }
   const double k = std::min(1.0, -c / 0.25);
-  double h = -5.0 + k * k * (3.0 - 2.0 * k) * sm;
-  if (octaves > 0) h += 0.06 * std::abs(sm) * k * fbm(scale(d, freq * 4.0), f.seed + 199, octaves);  // Abyssal hills.
-  return std::min(-1.0, h);
+  double h = -20.0 * std::min(1.0, -c / 0.05) + k * k * (3.0 - 2.0 * k) * sm;
+  if (octaves > 0) h += 0.06 * std::abs(sm) * k * fbm_detail(scale(d, freq * 4.0), f.seed + 199, octaves);  // Abyssal hills.
+  return h;
+}
+
+double sample_cells(const std::vector<double>& values, const Grid& grid, const Vec3& d) {
+  const Bary t = locate(grid, d);
+  return t.wi * values.at(t.i) + t.wa * values.at(t.a) + t.wb * values.at(t.b);
 }
 
 std::uint64_t fingerprint(const World& w) {
