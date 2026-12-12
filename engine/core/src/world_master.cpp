@@ -634,6 +634,13 @@ ShapeInputs Detail::inputs(const Vec3& unit) const {
 
 double Detail::surface_m(const Vec3& unit, int level) const { return shape_height(inputs(unit), unit, octaves(level), master_.shape); }
 
+std::vector<Float4> gpu_master_inputs(const Master& m) {
+  if (m.land_frac.empty()) throw std::invalid_argument("this master has no detail inputs (written before v3)");
+  std::vector<Float4> out(m.land_frac.size());
+  for (std::size_t v = 0; v < out.size(); ++v) out[v] = {m.land_frac[v], m.land_relief_m[v], m.sea_relief_m[v], m.edit_m[v]};
+  return out;
+}
+
 TileLayers build_tile(const Detail& detail, const TileKey& key) {
   TileLayers t;
   t.key = key;

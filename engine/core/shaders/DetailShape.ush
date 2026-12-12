@@ -25,6 +25,11 @@ struct FDetailTile
 	int Face;
 	float S0, T0, Size;
 	float HRef, Pad0, Pad1, Pad2;
+	float InRef[4];                  // Inputs at the tile centre: land, land relief, sea relief, edit.
+	int TexelI, TexelJ;              // Tile centre on the master face grid: integer texel...
+	float TexelFx, TexelFy;          // ...plus fraction, so vertex positions stay exact in float.
+	uint Res;
+	float Pad3, Pad4, Pad5;
 	int Cell[3 * DETAIL_MAX_OCTAVES * 3];   // [(sum * 24 + octave) * 3 + axis]
 	float Frac[3 * DETAIL_MAX_OCTAVES * 3];
 };
@@ -189,3 +194,22 @@ float2 DetailVertexOffset(FDetailTile Tile, uint I, uint J)
 {
 	return (float2(I, J) - DETAIL_TILE_QUADS * 0.5) * (Tile.Size / DETAIL_TILE_QUADS);
 }
+
+// ---- Master sampling (mirrors sample_inputs_gpu) -----------------------------------------
+float4 DetailCatmull(float t)
+{
+	float t2 = t * t, t3 = t2 * t;
+	return float4(0.5 * (-t + 2.0 * t2 - t3), 0.5 * (2.0 - 5.0 * t2 + 3.0 * t3), 0.5 * (t + 4.0 * t2 - 3.0 * t3), 0.5 * (-t2 + t3));
+}
+
+// Texel and fraction along one axis, clamped as the CPU's sample_master clamps.
+void DetailTexelAxis(int Anchor, float Frac, float Offset, int Res, out int I, out float F)
+{
+	float X = Frac + Offset;
+	float Fl = floor(X);
+	I = Anchor + int(Fl);
+	F = X - Fl;
+	if (I > Res - 1) { F += float(I - (Res - 1)); I = Res - 1; }
+	if (I < 0) { F += float(I); I = 0; }
+}
+

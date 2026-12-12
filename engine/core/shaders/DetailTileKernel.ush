@@ -8,6 +8,9 @@ StructuredBuffer<FDetailTile> DetailTiles;
 StructuredBuffer<float4> DetailInputs;
 RWStructuredBuffer<float> DetailHeights;
 uint DetailTileCount;
+// Master-sampling kernel only: per face, (Res + 1)^2 float4 of (land, land relief, sea
+// relief, edit), rows of increasing t.
+StructuredBuffer<float4> DetailMaster;
 
 #define DETAIL_TILE_VERTS (DETAIL_TILE_QUADS + 1)
 #define DETAIL_GROUP 8
@@ -22,3 +25,43 @@ void DetailTileCS(uint3 Id : SV_DispatchThreadID)
 	float3 Unit = DetailFaceDirection(Tile.Face, Tile.S0 + D.x, Tile.T0 + D.y);
 	DetailHeights[V] = DetailShapeHeight(Tile, DetailInputs[V], Unit, D.x, D.y);
 }
+
+// Catmull-Rom over the master's face grid, returning offsets from the tile-centre inputs.
+float4 DetailSampleMaster(FDetailTile Tile, float Ds, float Dt)
+{
+	int Res = int(Tile.Res), Side = Res + 1;
+	float Half = 0.5 * float(Tile.Res);
+	int I0, J0;
+	float Fx, Fy;
+	DetailTexelAxis(Tile.TexelI, Tile.TexelFx, Ds * Half, Res, I0, Fx);
+	DetailTexelAxis(Tile.TexelJ, Tile.TexelFy, Dt * Half, Res, J0, Fy);
+	float4 Wx = DetailCatmull(Fx), Wy = DetailCatmull(Fy);
+	float4 Ref = float4(Tile.InRef[0], Tile.InRef[1], Tile.InRef[2], Tile.InRef[3]);
+	uint Base = uint(Tile.Face) * uint(Side) * uint(Side);
+	float4 Sum = 0;
+	[unroll] for (int b = 0; b < 4; ++b)
+	{
+		int J = clamp(J0 - 1 + b, 0, Res);
+		float4 Row = 0;
+		[unroll] for (int a = 0; a < 4; ++a)
+		{
+			int I = clamp(I0 - 1 + a, 0, Res);
+			Row += Wx[a] * (DetailMaster[Base + uint(J) * uint(Side) + uint(I)] - Ref);
+		}
+		Sum += Wy[b] * Row;
+	}
+	return Sum;
+}
+
+// Same as DetailTileCS, but the shader samples the master itself: no per-vertex CPU work.
+[numthreads(DETAIL_GROUP, DETAIL_GROUP, 1)]
+void DetailTileMasterCS(uint3 Id : SV_DispatchThreadID)
+{
+	if (Id.x >= DETAIL_TILE_VERTS || Id.y >= DETAIL_TILE_VERTS || Id.z >= DetailTileCount) return;
+	FDetailTile Tile = DetailTiles[Id.z];
+	uint V = (Id.z * DETAIL_TILE_VERTS + Id.y) * DETAIL_TILE_VERTS + Id.x;
+	float2 D = DetailVertexOffset(Tile, Id.x, Id.y);
+	float3 Unit = DetailFaceDirection(Tile.Face, Tile.S0 + D.x, Tile.T0 + D.y);
+	DetailHeights[V] = DetailShapeHeight(Tile, DetailSampleMaster(Tile, D.x, D.y), Unit, D.x, D.y);
+}
+

@@ -22,4 +22,10 @@ struct FResult
 };
 
 PLANETCOMPILERSHADERS_API FResult RunTiles(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayView<FVector4f> Inputs);
+
+// Same, but the shader samples the master itself (DetailTileMasterCS): MasterInputs holds,
+// per face, (Res + 1)^2 float4 of (land fraction, land relief, sea relief, edit), packed by
+// planet::world::gpu_master_inputs; frames must carry the master fields (pack_gpu_frame
+// with centre inputs and master res).
+PLANETCOMPILERSHADERS_API FResult RunTilesFromMaster(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayView<FVector4f> MasterInputs);
 }
