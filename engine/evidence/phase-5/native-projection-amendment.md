@@ -1,0 +1,3 @@
+# Native projection acquisition amendment
+
+2026-09-12. Coordinator decision following actual first-run failure and independent installed-source inspection by terrain_core and terrain_native_review. The native no-AA matrix slot is initialized only after the chosen pre-visibility callback; use the actual initialized current projection after proving temporal jitter is zero, optionally via a local matrix copy. See docs/VIEW-CONTRACT.md native amendment 1. Preserve exact matrix shape checks and semantic stereo rejection. No algorithm, numerical bound, camera transfer or frozen oracle changed. The first failure/crash remains retained. Subsequent runtime verification is required; source inspection alone does not close it.

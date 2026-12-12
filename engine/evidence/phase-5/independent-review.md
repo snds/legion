@@ -1,0 +1,27 @@
+# Independent phase-5 portable review
+
+The independent V5 reviewer froze the projection, upload-rounding, partition, identity, hysteresis and selection oracle at `6f6b4cc` before reading new phase-5 implementation. The original oracle, phase-4 geometry oracle dependency, contract and source hashes remain in `oracle-freeze/`. Fourteen synthetic checks, including 400 direct projected correspondences, passed at freeze time. That receipt proves oracle authorship and synthetic behavior; it is not compiler evidence.
+
+After the freeze, the reviewer read the public headers/API and added a thin adapter at `fc08843`. The adapter invokes public entry points and exposes results; expected projection and partition calculations remain in the frozen Python oracle. `oracle-amendment.json` verifies that 27 expected-math, validation, identity, fixture and self-test definitions remain identical as Python syntax trees. The later additional corruption uses the already frozen nonmonotone fixture and creates a complete balanced partition that fails the required child-predicate recheck.
+
+Preintegration Debug and Release executions against G5 source commit `2f4619e`, rebuilt for macOS 14, each pass 91/91 groups. Each run retains 17 detected corruptions, 14,948 directly projected finite source-to-uploaded correspondences, 48 public API invariants, and 2,360 direct public point-projection results including explicit near/behind results. Current coarse and finest committed partitions are evaluated under changed views without replacing their geometry. The public invariant checks cover nested mutable-result rejection, immutable catalog/source ownership, source-qualified history, moved handles and changed floating-point rounding mode.
+
+The direct correspondence check uses 60-digit Decimal pinhole projections of source points and the float32-centimetre uploaded triangle at the same emitted barycentric coordinates. It compares actual displacement with the saved certified bound. The derivative-bound formula is independently reconstructed for diagnostics and selection, while the existing independent phase-4 oracle audits the underlying source triangle overlays, stitched mesh, all-mask errors and partition. Behind/near-unbounded correspondences do not count toward the 10,000 finite-bound minimum.
+
+All 33 emitted JSON results compared between final configurations are byte equal (32 view-plan outputs and the public invariant result). Each final report binds 277 retained artifacts to SHA-256 values. API build provenance retains its exact compile command, static-library hash, source/header hashes, adapter hash and executable hash; those files and the CLI were checked unchanged during the run. This includes the macOS-compatible numeric parser header. Run duration is observational and includes concurrent host work; it is not a performance gate.
+
+Both earlier successful Debug runs remain in distinct initial folders: the frozen CLI-only pass and the first public API pass. Neither has been relabeled as a final run. The original freeze has not been overwritten, and planted corruptions remain available for inspection.
+
+The subsequent integrated root executables differ in bytes from the worktree executables, so both exact root binaries were audited again in fresh `integrated-debug/` and `integrated-release/` folders. Each repeated view audit passes the same 91 groups and coverage. A concurrent Release archive rebuild was then detected: core sources and CLI bytes stayed unchanged, while the static library changed after the view probe linked. The regional and terrain Release probes already linked the newer archive. The view audit was repeated against that exact current archive in `integrated-release-after-library-rebuild/`, again passing 91/91. The archive change and every earlier successful result remain retained; no build-path explanation waived execution.
+
+All 33 emitted view JSON results are byte equal across the two worktree, two integrated, and final repeated Release runs. Current report bindings are `integrated-debug/report.json` and `integrated-release-after-library-rebuild/report.json`. Existing independent regression suites pass against each integrated configuration: terrain 105/105 with 22 corruptions and 21,900 geometric probes; regional 112/112 with 24 corruptions; global 78/78 with 13 corruptions; strip 65/65 with eight corruptions. Terrain, regional and view public API adapters use root headers and the matching current root static library. `regressions/completion.json` binds retained files and report/binary/library provenance, with the archive-change observation disclosed separately.
+
+This review closes the portable portions documented in `independent-coverage.json`. Native actual render submissions, current committed-surface observations, lifecycle controls, collision probes and ordered image review are separate evidence owned by the integration reviewer. Human visual acceptance, photographic fidelity, full-globe behavior, new physical source detail, GPU image-error guarantees and production performance remain open.
+
+Rerun from a fresh evidence folder, using an existing configuration's `planet-core` and adjacent `libplanet_core.a`:
+
+```sh
+python3 scripts/verify_terrain_view.py --binary build/core-release/planet-core --source-root . --output evidence/phase-5/independent-release-rerun-01
+```
+
+The runner refuses to overwrite an existing output folder. Preserve earlier runs when a later source change requires another execution.

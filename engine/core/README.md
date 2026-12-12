@@ -1,0 +1,55 @@
+# Portable compiler core
+
+This dependency-free C++20 library and CLI provide controlled material histories, a coarse connected globe, conditioned regional catchments and a bounded terrain hierarchy over their saved surfaces. **No force-balanced geology, global hydrology, weather, settlement or production terrain-streaming solver is implemented.** Unreal headers and runtime libraries are not required.
+
+Requirements: CMake 3.24 or newer, Ninja, and a C++20 compiler. Configure from the project root:
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
+./build/core-debug/planet-core --seed hello --radius-m 6371000
+```
+
+The `release` preset runs the same tests with optimization enabled. Tests remain active in release builds. The presets inherit the host compiler and architecture; they set no global platform flags. CMake writes compilation commands under the selected build directory.
+
+Consumers link `planet::core` and include `planet/core.hpp`. The stable public namespace is `planet`. Configuration currently contains only a seed and radius in metres; this deliberately small type is not a complete planetary data contract. Validation rejects empty seeds, seeds over 256 bytes, embedded NUL bytes and radii that are non-finite or non-positive. Seed bytes are neither normalized nor interpreted as a locale-dependent number.
+
+`seed_fingerprint` computes FNV-1a over the exact input bytes. It is useful for deterministic smoke tests, not cryptography, globally unique IDs, random-number generation or a substitute for generated geography. The CLI's successful configuration output is JSON containing the library version, radius, seed byte length and a 16-digit hexadecimal fingerprint. It omits the raw seed. Invalid command-line inputs write a diagnostic to stderr and exit with status 2.
+
+`core-api` tests link the public library, verify fixed fingerprint vectors (including an unsigned high byte), and exercise configuration boundaries and non-finite radii. `core-cli` executes the actual CLI, parses its JSON and verifies invalid-input exit codes and diagnostics. No network, GPU, Unreal installation or third-party test framework is required.
+
+The history API below has its own fixtures and versioned serialization contract. The standalone core remains independent of the engine host.
+
+## Controlled history laboratory (0.2.0)
+
+The separate `planet/history.hpp` API now provides five prescribed spherical material-strip experiments. Run `planet-core compile --scenario spreading --seed 1847 --steps 20 --dt-myr 0.5 --cells 16` to emit a complete versioned JSON history. The other cases are `subduction`, `collision`, `transform` and `rift`. See [the model contract](../docs/MODEL.md) for exact equations, default inputs, the material and area ledgers, age intervals, data schema and limits. This remains a controlled mechanism laboratory; no global geological or terrain solver is implemented.
+
+Consumers can create a `StripRecipe`, call `planet::validate`, compile it with `planet::compile`, and serialize with `planet::history_json`. Compiler input validation also runs inside `compile`; callers cannot bypass it by omitting the optional preflight. The compile CLI requires printable ASCII seeds and preserves the original smoke interface's separate byte-oriented contract. The history API tests independently check finite rotations, spherical area, material volumes, event timing, signed boundary motion and timestep/cell refinement. CLI tests parse every scenario's emitted JSON and exercise invalid-request paths.
+
+## Connected spherical laboratory (0.3.0)
+
+`planet/global.hpp` adds a closed triangular sphere with persistent material mixtures transported under their own prescribed plate rotations. Run `planet-core compile-global --recipe mixed --seed 1847 --subdivisions 1 --steps 20 --dt-myr 1`. The `static` and `rigid` recipes provide no-motion and common-rotation references. See [the global model](../docs/GLOBAL-MODEL.md) and [integration contract](../docs/GLOBAL-CONTRACT.md) for the exact finite-volume scheme, explicit unresolved corrections, local age moments, measured tracer error and bounds. The diagnostic globe is a coarse material-history view, not a terrain or force-balanced geological model.
+
+## Anchored regional laboratory (0.4.0)
+
+`planet/catchment.hpp` adds conditioned mountain-to-coast, closed-basin, lake-spill and plane experiments tied to an exact global recipe/epoch/cell. `planet-core compile-catchment` emits physical terrain triangles, separate routing heights, finite lake storage and water/solid ledgers. The API also queries the exact exported ground triangles. See [the regional model](../docs/REGION-MODEL.md) and [shared contract](../docs/REGION-CONTRACT.md) for prescribed terrain/forcing, explicit reservoir limits, measured errors and bounds. This is a regional numerical laboratory, not calibrated geography or a streamed collision surface.
+
+## Regional terrain hierarchy (0.5.0)
+
+`planet/terrain.hpp` builds a deterministic quadtree from one immutable catchment snapshot. `extract_terrain_source(history, snapshot_index)` preserves its recipe identity, time, resolution, width and all source heights. `terrain_source_text(source)` emits the narrow `planet-terrain-source-v1` transfer format; `parse_terrain_source(text)` validates it. After saving that text as a file, run:
+
+```sh
+build/core-release/planet-core compile-terrain --source /path/to/snapshot.source --selection mixed
+build/core-release/planet-core compile-terrain --source /path/to/snapshot.source --selection error --max-error-m 10 --pin-east-m 0 --pin-north-m 0 --pin-radius-m 1000
+```
+
+The CLI emits `planet-terrain-v1` JSON. It accepts `coarse`, `mixed`, `finest` and `error` selections. A positive pin radius forces intersecting tiles to finest detail in any preset. The error budget is vertical metres relative to the original finest triangle surface, not pixels or a geological accuracy claim. A zero pin radius disables pinning. Unknown, duplicate, malformed or out-of-range inputs fail with a diagnostic and no partial successful JSON. Input is capped at 512 KiB and output at 8 MiB.
+
+For direct use, call `build_terrain(source, request)` and `terrain_mesh_json(mesh)`. Four-quad tiles form at most 341 hierarchy records and 256 selected leaves for a 64-quad source. Stable source-node IDs deduplicate vertices; explicit edge midpoint/fan stitches join mixed levels without skirts or displaced seam geometry. Parent residuals always refer to the canonical unstitched parent. Balancing rechecks error and pin predicates for every newly exposed child, because a child's approximation error can exceed its parent's.
+
+Error measurement intersects emitted triangles with source triangles and evaluates every overlay vertex. Sampling source nodes alone can miss crossing-diagonal extrema: the retained fixture has a 1-metre node error but 1.5-metre actual error. `terrain_overlay_error` exposes the bounded overlay primitive for independent fixtures. See [the full terrain contract](../docs/TERRAIN-CONTRACT.md) for ordering, identity encoding, bounds and roundoff margin.
+
+`query_terrain_source` returns the original surface. `query_terrain_surface` returns the emitted triangle/leaf, source-node IDs, barycentric weights, face normal and both source-reference height and approximation error. Shared edges choose the lowest canonical triangle index; outside/nonfinite queries reject without clamping. Public mesh structs are mutable, so serialization and emitted queries reconstruct and validate them before use. This makes the portable query a defensive reference interface, not a low-latency native query cache. The native host separately queries its validated uploaded buffers and traces real engine collision.
+
+The hierarchy creates no new physical resolution: 64 quads across 32 kilometres mean 500-metre source spacing. Finest detail restores that source topology. It does not synthesize finer landforms, change water/solid histories or establish a whole-globe terrain surface. The separate native 2-centimetre collision/display gate is not the source approximation budget. Nine portable suites and independent terrain/source-query checks are indexed in [phase-four evidence](../evidence/phase-4/README.md); earlier phase results remain historical.
