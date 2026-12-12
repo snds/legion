@@ -1,0 +1,281 @@
+// PlanetCompiler.LitTerrainSpike <master.lwm> [level] [tiles] [lat lon]
+// Development spike: builds a patch of World Engine terrain tiles from a baked master as
+// ray-traceable dynamic meshes, under a Sky Atmosphere, a sun with the Sun's real 0.53 degree
+// disc (soft shadow edges), a real-time sky light and (when its engine material is found) a
+// volumetric cloud layer, then points the editor camera at it. It answers one question: does
+// our terrain take part in Unreal's hardware ray-traced lighting (Lumen HWRT, ray-traced sun
+// shadows) on this Mac? It is not the streaming renderer: tiles are built once on the CPU.
+// Without lat/lon it picks the highest coastal range in the master. Run again to replace.
+#include "Components/DirectionalLightComponent.h"
+#include "Components/DynamicMeshComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "Editor.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
+#include "LevelEditorViewport.h"
+#include "Logging/LogMacros.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "UObject/Package.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "planet/world_master.hpp"
+THIRD_PARTY_INCLUDES_END
+
+#include <cmath>
+#include <memory>
+#include <string>
+
+DEFINE_LOG_CATEGORY_STATIC(LogPlanetLitSpike, Log, All);
+
+namespace
+{
+using planet::tectonics::Vec3;
+IConsoleObject* SpikeCommand = nullptr;
+TWeakObjectPtr<AActor> Owned;
+
+FVector3d ToD(const Vec3& V) { return FVector3d(V[0], V[1], V[2]); }
+
+// Rock, grass, sand, snow and water by height, slope and wetness: a stand-in until the
+// surface appearance layer exists. Linear colours.
+FLinearColor SurfaceColor(double HeightM, double WaterM, double Wet, double SlopeCos)
+{
+    if (Wet > 0.5 && HeightM <= WaterM + 0.5) return FLinearColor(0.02f, 0.06f, 0.09f);
+    const FLinearColor Rock(0.18f, 0.16f, 0.14f), Grass(0.06f, 0.10f, 0.035f), Sand(0.45f, 0.40f, 0.30f), Snow(0.85f, 0.87f, 0.90f);
+    if (HeightM > 3200.0 && SlopeCos > 0.75) return Snow;
+    if (HeightM < WaterM + 8.0 && Wet > 0.0) return Sand;
+    return SlopeCos > 0.85 ? Grass : Rock;
+}
+
+void RunSpike(const TArray<FString>& Args)
+{
+    using namespace planet::world;
+    if (Args.Num() < 1)
+    {
+        UE_LOG(LogPlanetLitSpike, Error, TEXT("Usage: PlanetCompiler.LitTerrainSpike <master.lwm> [level=11] [tiles=12] [lat lon]"));
+        return;
+    }
+    if (!GEditor || GEditor->PlayWorld) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Editor world required")); return; }
+    UWorld* World = GEditor->GetEditorWorldContext().World();
+    if (!World) return;
+    const int32 Level = Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 11;
+    const int32 Tiles = Args.Num() > 2 ? FMath::Clamp(FCString::Atoi(*Args[2]), 1, 32) : 12;
+
+    const double Start = FPlatformTime::Seconds();
+    std::unique_ptr<Master> M;
+    try { M = std::make_unique<Master>(read_master(TCHAR_TO_UTF8(*Args[0]))); }
+    catch (const std::exception& E) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read master: %s"), UTF8_TO_TCHAR(E.what())); return; }
+    const Detail D(*M);
+    const double R = M->radius_m;
+
+    // Target direction: given, or the highest land vertex with ocean within 12 vertices.
+    Vec3 Target{1, 0, 0};
+    if (Args.Num() > 4)
+    {
+        const double Lat = FMath::DegreesToRadians(FCString::Atod(*Args[3])), Lon = FMath::DegreesToRadians(FCString::Atod(*Args[4]));
+        Target = {std::cos(Lat) * std::cos(Lon), std::cos(Lat) * std::sin(Lon), std::sin(Lat)};
+    }
+    else
+    {
+        double Best = -1e9;
+        const int32 Side = int32(M->res) + 1, Reach = 12;
+        for (int32 F = 0; F < 6; ++F)
+            for (int32 J = Reach; J < Side - Reach; J += 2)
+                for (int32 I = Reach; I < Side - Reach; I += 2)
+                {
+                    const double H = M->bedrock_m[M->index(F, I, J)];
+                    if (H <= Best || H < 500.0) continue;
+                    bool Coast = false;
+                    for (int32 Dj = -Reach; Dj <= Reach && !Coast; Dj += 4)
+                        for (int32 Di = -Reach; Di <= Reach && !Coast; Di += 4)
+                            Coast = M->wet[M->index(F, I + Di, J + Dj)] > 0.5f && M->bedrock_m[M->index(F, I + Di, J + Dj)] < M->sea_level_m;
+                    if (!Coast) continue;
+                    Best = H;
+                    const std::int64_t Q = lattice_q;
+                    Target = key_direction(face_key(F, -Q + 2 * Q * I / M->res, -Q + 2 * Q * J / M->res));
+                }
+    }
+    const FacePoint P = locate_face(Target);
+    const std::int64_t N = std::int64_t{1} << Level;
+    const std::int64_t Cx = FMath::Clamp<std::int64_t>(std::int64_t((P.s + 1.0) * 0.5 * N), 0, N - 1);
+    const std::int64_t Cy = FMath::Clamp<std::int64_t>(std::int64_t((P.t + 1.0) * 0.5 * N), 0, N - 1);
+
+    // Local frame at the patch centre: Z up, X east, Y north; positions in cm relative to the
+    // centre's sea-level point, so heights read as altitude and curvature is kept.
+    const FVector3d Up = ToD(Target).GetSafeNormal();
+    FVector3d East = FVector3d::CrossProduct(FVector3d(0, 0, 1), Up);
+    if (East.SizeSquared() < 1e-12) East = FVector3d(1, 0, 0);
+    East.Normalize();
+    const FVector3d North = FVector3d::CrossProduct(Up, East);
+    const FVector3d Origin = Up * R;
+    auto Local = [&](const FVector3d& WorldM) {
+        const FVector3d V = WorldM - Origin;
+        return FVector3d(V.Dot(East), V.Dot(North), V.Dot(Up)) * 100.0;
+    };
+
+    if (Owned.IsValid()) { World->EditorDestroyActor(Owned.Get(), false); Owned.Reset(); }
+    const bool Dirty = World->GetOutermost()->IsDirty();
+    FActorSpawnParameters SP;
+    SP.ObjectFlags = RF_Transient | RF_TextExportTransient;
+    SP.bTemporaryEditorActor = true;
+    SP.bCreateActorPackage = false;
+    SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    AActor* A = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+    if (!A) return;
+    USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
+    A->SetRootComponent(Root);
+    A->AddInstanceComponent(Root);
+    Root->RegisterComponent();
+    auto Add = [&](UActorComponent* C) { A->AddInstanceComponent(C); if (auto* S = Cast<USceneComponent>(C)) S->SetupAttachment(Root); C->RegisterComponent(); };
+
+    UMaterialInterface* VertexColor = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
+    const int32 Side = int32(tile_quads) + 1;
+    double PeakM = -1e9;
+    FVector3d PeakLocal = FVector3d::ZeroVector;
+    int64 Vertices = 0;
+    for (int32 Ty = 0; Ty < Tiles; ++Ty)
+        for (int32 Tx = 0; Tx < Tiles; ++Tx)
+        {
+            const TileKey K{P.face, Level, FMath::Clamp<std::int64_t>(Cx - Tiles / 2 + Tx, 0, N - 1), FMath::Clamp<std::int64_t>(Cy - Tiles / 2 + Ty, 0, N - 1)};
+            const TileLayers L = build_tile(D, K);
+            UE::Geometry::FDynamicMesh3 Mesh;
+            Mesh.EnableAttributes();
+            Mesh.Attributes()->EnablePrimaryColors();
+            TArray<FVector3d> Pos;
+            TArray<double> Height, Water, Wet;
+            Pos.SetNum(Side * Side); Height.SetNum(Side * Side); Water.SetNum(Side * Side); Wet.SetNum(Side * Side);
+            for (int32 J = 0; J < Side; ++J)
+                for (int32 I = 0; I < Side; ++I)
+                {
+                    const int32 Idx = J * Side + I;
+                    const FVector3d Dir = ToD(key_direction(tile_vertex_key(K, I, J))).GetSafeNormal();
+                    const double Wl = L.liquid_level_m[Idx] - (1.0 - L.wet[Idx]) * 150.0;
+                    // Water is drawn as its surface where it lies above the ground (a stand-in
+                    // until the liquids layer renders as its own surface).
+                    const double H = (L.wet[Idx] > 0.0f && Wl > L.surface_m[Idx]) ? Wl : L.surface_m[Idx];
+                    Height[Idx] = L.surface_m[Idx]; Water[Idx] = Wl; Wet[Idx] = L.wet[Idx];
+                    Pos[Idx] = Local(Dir * (R + H));
+                    Mesh.AppendVertex(Pos[Idx]);
+                    if (H > PeakM) { PeakM = H; PeakLocal = Pos[Idx]; }
+                }
+            for (int32 J = 0; J < Side - 1; ++J)
+                for (int32 I = 0; I < Side - 1; ++I)
+                {
+                    const int32 V0 = J * Side + I, V1 = V0 + 1, V2 = V0 + Side, V3 = V2 + 1;
+                    Mesh.AppendTriangle(V0, V2, V1);
+                    Mesh.AppendTriangle(V1, V2, V3);
+                }
+            // Per-vertex normals and colours from the grid (central differences).
+            UE::Geometry::FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
+            UE::Geometry::FDynamicMeshColorOverlay* Colors = Mesh.Attributes()->PrimaryColors();
+            TArray<int32> NormalIds, ColorIds;
+            NormalIds.SetNum(Side * Side); ColorIds.SetNum(Side * Side);
+            for (int32 J = 0; J < Side; ++J)
+                for (int32 I = 0; I < Side; ++I)
+                {
+                    const int32 Idx = J * Side + I;
+                    const FVector3d Dx = Pos[J * Side + FMath::Min(I + 1, Side - 1)] - Pos[J * Side + FMath::Max(I - 1, 0)];
+                    const FVector3d Dy = Pos[FMath::Min(J + 1, Side - 1) * Side + I] - Pos[FMath::Max(J - 1, 0) * Side + I];
+                    FVector3d Nrm = FVector3d::CrossProduct(Dx, Dy).GetSafeNormal();
+                    if (Nrm.Z < 0) Nrm = -Nrm;
+                    NormalIds[Idx] = Normals->AppendElement(FVector3f(Nrm));
+                    ColorIds[Idx] = Colors->AppendElement(FVector4f(SurfaceColor(Height[Idx], Water[Idx], Wet[Idx], Nrm.Z)));
+                }
+            for (int32 T : Mesh.TriangleIndicesItr())
+            {
+                const UE::Geometry::FIndex3i Tri = Mesh.GetTriangle(T);
+                Normals->SetTriangle(T, UE::Geometry::FIndex3i(NormalIds[Tri.A], NormalIds[Tri.B], NormalIds[Tri.C]));
+                Colors->SetTriangle(T, UE::Geometry::FIndex3i(ColorIds[Tri.A], ColorIds[Tri.B], ColorIds[Tri.C]));
+            }
+            Vertices += Mesh.VertexCount();
+            UDynamicMeshComponent* C = NewObject<UDynamicMeshComponent>(A);
+            C->SetMesh(MoveTemp(Mesh));
+            if (VertexColor) C->SetMaterial(0, VertexColor);
+            C->SetEnableRaytracing(true);
+            C->SetShadowsEnabled(true);
+            Add(C);
+        }
+
+    // Sun: the real 0.53 degree disc, 25 degrees up from the south-east for long shadows.
+    UDirectionalLightComponent* Sun = NewObject<UDirectionalLightComponent>(A);
+    Sun->SetIntensity(10.0f);
+    Sun->SetLightSourceAngle(0.53f);
+    Sun->SetAtmosphereSunLight(true);
+    Sun->SetAtmosphereSunLightIndex(0);
+    Sun->SetMobility(EComponentMobility::Movable);
+    Add(Sun);
+    Sun->SetWorldRotation(FRotator(-25.0, 135.0, 0.0));
+
+    USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
+    Sky->SetBottomRadius(float(R / 1000.0));
+    Add(Sky);
+    USkyLightComponent* SkyLight = NewObject<USkyLightComponent>(A);
+    SkyLight->bRealTimeCapture = true;
+    SkyLight->SetMobility(EComponentMobility::Movable);
+    Add(SkyLight);
+
+    // Clouds: Unreal's sample cloud material when the engine ships one; logged if absent.
+    const TCHAR* CloudPaths[] = {
+        TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"),
+        TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud.m_SimpleVolumetricCloud")};
+    UMaterialInterface* CloudMat = nullptr;
+    for (const TCHAR* Path : CloudPaths)
+        if (!CloudMat) CloudMat = LoadObject<UMaterialInterface>(nullptr, Path);
+    if (CloudMat)
+    {
+        UVolumetricCloudComponent* Cloud = NewObject<UVolumetricCloudComponent>(A);
+        Cloud->SetMaterial(CloudMat);
+        Cloud->SetLayerBottomAltitude(3.0f);
+        Cloud->SetLayerHeight(6.0f);
+        Add(Cloud);
+    }
+
+    // Camera: 9 km south-west of the peak and 1.2 km above it, looking at it.
+    const FVector3d Eye = PeakLocal + FVector3d(-640000.0, -640000.0, 120000.0);
+    for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
+        if (Client && Client->IsPerspective())
+        {
+            Client->SetViewLocation(Eye);
+            Client->SetViewRotation((PeakLocal - Eye).Rotation());
+            Client->Invalidate();
+        }
+
+    Owned = A;
+    if (!Dirty) World->GetOutermost()->SetDirtyFlag(false);
+    auto Cvar = [](const TCHAR* Name) { IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetString() : FString(TEXT("missing")); };
+    const FString Json = FString::Printf(
+        TEXT("{\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"vertex_color_material\":%s,")
+        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"rhi\":\"%s\"}"),
+        Level, Tiles * Tiles, Vertices, PeakM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
+        VertexColor ? TEXT("true") : TEXT("false"), GRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
+        *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")),
+        GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"));
+    FFileHelper::SaveStringToFile(Json, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlanetLitTerrainSpike.json")));
+    UE_LOG(LogPlanetLitSpike, Display, TEXT("LitTerrainSpike: %s"), *Json);
+}
+}
+
+void RegisterPlanetLitTerrainSpike()
+{
+    SpikeCommand = IConsoleManager::Get().RegisterConsoleCommand(TEXT("PlanetCompiler.LitTerrainSpike"),
+        TEXT("Build a patch of World Engine terrain from a master as ray-traceable meshes under sky, sun and clouds: <master.lwm> [level] [tiles] [lat lon]."),
+        FConsoleCommandWithArgsDelegate::CreateStatic(&RunSpike));
+}
+
+void UnregisterPlanetLitTerrainSpike()
+{
+    if (Owned.IsValid() && Owned->GetWorld()) Owned->GetWorld()->EditorDestroyActor(Owned.Get(), false);
+    Owned.Reset();
+    if (SpikeCommand)
+    {
+        IConsoleManager::Get().UnregisterConsoleObject(SpikeCommand);
+        SpikeCommand = nullptr;
+    }
+}
