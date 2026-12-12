@@ -62,16 +62,20 @@ The hierarchy creates no new physical resolution: 64 quads across 32 kilometres 
 - Ocean depth follows Parsons & Sclater (1977).
 - Large plates rift along noisy weak zones, and long collisions suture plates together.
 - Slab pull (Forsyth & Uyeda 1975) steers plate motion at each reorganisation.
+- Ocean floor older than 180 Myr starts new subduction zones (Stern 2004), so old ocean does not live forever.
+- Continents survive collisions: terrane transfer, crustal thickening, and arc accretion keep the continental share near its target.
+- `bake_surface` and `sample_surface` turn the cells into a continuous surface. The coast is the 0.5 contour of a smoothed land fraction, roughened with domain-warped fractal noise. The simulation grid is never shown directly.
 
 ```sh
 ./build/core-release/planet-tectonics --seed 1847 --duration-myr 1000 --out build/tectonics --frames 20
 ```
 
-The tool writes equirectangular PPM debug globes (`elevation`, `plates` with boundary classes, `age`), elevation frames through time, and `summary.json`. `tectonics-api` checks:
+The tool writes equirectangular PPM debug globes (`elevation`, `plates` with boundary classes, `age`), elevation frames through time, and `summary.json`. With `--zoom-lat` and `--zoom-lon` it also writes 20 by 10 degree close-ups of the raw cells and the baked surface. `tectonics-api` checks:
 - bucketed nearest lookup against brute force;
 - determinism;
 - young crust at divergent boundaries;
 - mountain and trench extremes;
-- the age-depth relation.
+- the age-depth relation;
+- surface continuity (jumps shrink with step size, so no stair-steps or seams) and land share.
 
 This is a coarse kinematic history for later baking stages. It is not a force-balanced geodynamic model and has no material ledger yet.

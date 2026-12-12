@@ -38,7 +38,7 @@ struct Recipe {
   std::uint64_t seed = 1847;
   unsigned cells = 40'000;
   unsigned plates = 14;
-  double continental_fraction = 0.40;   // Continental crust share (Earth: ~40% incl. shelves).
+  double continental_fraction = 0.35;   // Continental crust share (Earth: ~40% incl. shelves).
   unsigned continent_seeds = 5;          // Initial landmasses before drift breaks them up.
   double dt_myr = 5.0;
   double duration_myr = 1'000.0;
@@ -47,6 +47,8 @@ struct Recipe {
   double reorganization_interval_myr = 100.0;
   double rift_area_fraction = 0.12;          // Plates larger than this share of the sphere may rift.
   double rift_interval_myr = 80.0;           // Mean wait between rifts of an oversized plate.
+  double foundering_age_myr = 180.0;         // Ocean floor older than this can start subducting.
+  double initiation_interval_myr = 60.0;     // Mean wait between subduction initiations.
   double collision_uplift_m_per_myr = 120.0;
   double arc_uplift_m_per_myr = 40.0;
   double orogeny_decay_myr = 180.0;          // e-folding time of mountain relief (erosion proxy).
@@ -102,6 +104,8 @@ struct Stats {
   unsigned steps = 0;
   unsigned rifts = 0;
   unsigned sutures = 0;
+  unsigned terranes = 0;
+  unsigned initiations = 0;
   unsigned reorganizations = 0;
   unsigned gap_cells_last_step = 0;
   unsigned subducted_cells_last_step = 0;
@@ -129,6 +133,27 @@ void step(World& world, const Grid& grid);
 
 // Recomputes boundary classes and elevation from the current crust state.
 void derive_surface(World& world, const Grid& grid);
+
+// Continuous elevation at any unit direction: barycentric interpolation over the grid's
+// local triangle fan, so contours (including the coastline) are smooth lines rather than
+// the stair-stepped outline of nearest-cell lookup. The sim grid is never shown directly.
+[[nodiscard]] double sample_elevation(const World& world, const Grid& grid, const Vec3& unit);
+
+// Bake-ready continuous surface. The coastline is the 0.5 contour of a smoothed land
+// fraction plus seeded, domain-warped fractal detail sized to the grid spacing, so
+// coasts read as natural curves at any zoom instead of the grid's outline. Elevation
+// is blended separately on each side of the coast, so shelves and slopes stay smooth.
+struct SurfaceField {
+  std::vector<double> land;      // Smoothed continental fraction per cell, 0..1.
+  std::vector<double> land_m;    // Land-side elevation per cell (filled under the sea).
+  std::vector<double> sea_m;     // Sea-side elevation per cell (filled under the land).
+  std::uint64_t seed = 0;
+  double spacing_rad = 0.0;
+};
+[[nodiscard]] SurfaceField bake_surface(const World& world, const Grid& grid);
+// Elevation in metres at a unit direction. `octaves` adds fractal coast and relief detail
+// below the grid spacing (0 = smooth field only).
+[[nodiscard]] double sample_surface(const SurfaceField& field, const Grid& grid, const Vec3& unit, unsigned octaves = 5);
 
 // FNV-1a over plate, crust and quantised elevation, for determinism checks.
 [[nodiscard]] std::uint64_t fingerprint(const World& world);

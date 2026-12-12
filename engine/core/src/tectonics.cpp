@@ -151,6 +151,16 @@ std::vector<double> continental_share(const World& world) {
   return cont;
 }
 
+void add_plate(World& w, const Plate& plate) {
+  w.plates.push_back(plate);
+  const std::size_t n1 = w.plates.size(), n0 = n1 - 1;
+  std::vector<double> grown(n1 * n1, 0.0);
+  if (w.contact.size() == n0 * n0)
+    for (std::size_t a = 0; a < n0; ++a)
+      for (std::size_t b = 0; b < n0; ++b) grown[a * n1 + b] = w.contact[a * n0 + b];
+  w.contact.swap(grown);
+}
+
 }  // namespace
 
 Vec3 rotate(const Vec3& v, const Vec3& k, double angle) noexcept {
@@ -174,7 +184,8 @@ std::optional<std::string> validate(const Recipe& r) {
   if (!finite(r.radius_m) || r.radius_m < 1.0e5 || r.radius_m > 1.0e8) return "radius_m must be 1e5..1e8";
   if (!finite(r.mean_plate_speed_cm_per_yr) || r.mean_plate_speed_cm_per_yr <= 0.0 || r.mean_plate_speed_cm_per_yr > 30.0)
     return "mean_plate_speed_cm_per_yr must be in (0, 30]";
-  for (double x : {r.reorganization_interval_myr, r.rift_interval_myr, r.orogeny_decay_myr})
+  for (double x : {r.reorganization_interval_myr, r.rift_interval_myr, r.orogeny_decay_myr,
+                   r.initiation_interval_myr, r.foundering_age_myr})
     if (!finite(x) || x <= 0.0) return "intervals and decay times must be positive";
   if (!finite(r.rift_area_fraction) || r.rift_area_fraction <= 0.0 || r.rift_area_fraction > 1.0)
     return "rift_area_fraction must be in (0, 1]";
@@ -344,6 +355,7 @@ void step(World& w, const Grid& grid) {
   // Continent-continent contact counts per plate pair, for suturing.
   std::vector<unsigned> contact(w.plates.size() * w.plates.size(), 0);
   std::vector<std::pair<unsigned, unsigned>> collided;  // Cell, continental cells lost there.
+  std::vector<std::pair<unsigned, std::uint16_t>> terranes;  // Collision cell, loser plate.
   for (unsigned i = 0; i < grid.size(); ++i) {
     const Vec3& p = grid.point(i);
     cand.clear();
@@ -380,7 +392,10 @@ void step(World& w, const Grid& grid) {
     for (const auto& c : cand) {
       if (old[c.source].crust != Crust::continental) continue;
       ++continental;
-      if (c.plate != win.plate) ++contact[static_cast<std::size_t>(win.plate) * w.plates.size() + c.plate];
+      if (c.plate != win.plate) {
+        ++contact[static_cast<std::size_t>(win.plate) * w.plates.size() + c.plate];
+        terranes.push_back({i, c.plate});
+      }
     }
     double uplift = 0.0;
     if (continental >= 2) uplift = r.collision_uplift_m_per_myr * dt;  // Continental collision.
@@ -431,6 +446,27 @@ void step(World& w, const Grid& grid) {
       pending[i] = 0;
     }
     if (fill.empty()) break;  // Isolated: cannot happen with a connected grid.
+  }
+
+  // Terrane accretion: continental crust of the down-going plate that reaches a collision
+  // cannot subduct, so it detaches and welds onto the overriding plate (Cortial et al. 2019).
+  // Later steps then see one plate there, and the colliding continent is not consumed.
+  {
+    const std::size_t limit = grid.size() / 25;  // At most 4% of the sphere per terrane.
+    std::vector<char> seen(grid.size(), 0);
+    std::vector<unsigned> queue;
+    for (auto [i, loser] : terranes) {
+      const std::uint16_t winner = w.cells[i].plate;
+      if (winner == loser) continue;
+      queue.clear();
+      for (auto n : grid.neighbors(i))
+        if (!seen[n] && w.cells[n].plate == loser && w.cells[n].crust == Crust::continental) { seen[n] = 1; queue.push_back(n); }
+      for (std::size_t q = 0; q < queue.size() && queue.size() < limit; ++q)
+        for (auto n : grid.neighbors(queue[q]))
+          if (!seen[n] && w.cells[n].plate == loser && w.cells[n].crust == Crust::continental) { seen[n] = 1; queue.push_back(n); }
+      for (auto c : queue) w.cells[c].plate = winner;
+      if (!queue.empty()) ++w.stats.terranes;
+    }
   }
 
   // Crustal thickening: continental crust lost in a collision widens the orogen instead of
@@ -521,6 +557,17 @@ void step(World& w, const Grid& grid) {
   }
   for (unsigned i = 0; i < grid.size(); ++i) w.cells[i].orogeny_m = o[i];
 
+  // A one-cell pocket of ocean floor enclosed by one plate's continent is sediment-filled
+  // basin, not open sea.
+  for (unsigned i = 0; i < grid.size(); ++i) {
+    auto& c = w.cells[i];
+    if (c.crust != Crust::oceanic) continue;
+    bool enclosed = true;
+    for (auto n : grid.neighbors(i))
+      enclosed = enclosed && w.cells[n].crust == Crust::continental && w.cells[n].plate == c.plate;
+    if (enclosed) c.crust = Crust::continental;
+  }
+
   w.time_myr += dt;
   ++w.stats.steps;
   w.stats.gap_cells_last_step = ridge;
@@ -582,16 +629,77 @@ void step(World& w, const Grid& grid) {
     Plate split = w.plates[largest];
     split.omega_rad_per_myr = add(split.omega_rad_per_myr, push);
     w.plates[largest].omega_rad_per_myr = sub(w.plates[largest].omega_rad_per_myr, push);
-    w.plates.push_back(split);
-    {  // Grow the contact matrix to the new plate count.
-      const std::size_t n0 = w.plates.size() - 1, n1 = w.plates.size();
-      std::vector<double> grown(n1 * n1, 0.0);
-      for (std::size_t a = 0; a < n0; ++a)
-        for (std::size_t b = 0; b < n0; ++b) grown[a * n1 + b] = w.contact[a * n0 + b];
-      w.contact.swap(grown);
-    }
+    add_plate(w, split);
     ++live;
     ++w.stats.rifts;
+  }
+
+  // Subduction initiation: ocean floor older than ~180 Myr is dense enough to founder
+  // (Stern 2004). The plate carrying the most such crust breaks; its ocean part becomes
+  // its own plate and is driven under the neighbouring continent (passive margin turns
+  // active, as the Atlantic eventually will), or, on an all-ocean plate, the older half
+  // sinks beneath the younger.
+  if (w.plates.size() < max_plates && uniform(w.rng_state) < dt / r.initiation_interval_myr) {
+    std::vector<std::size_t> old_cells(w.plates.size(), 0), cont_cells(w.plates.size(), 0), all(w.plates.size(), 0);
+    for (const auto& c : w.cells) {
+      ++all[c.plate];
+      if (c.crust == Crust::continental) ++cont_cells[c.plate];
+      else if (c.age_myr > r.foundering_age_myr) ++old_cells[c.plate];
+    }
+    const std::size_t target = static_cast<std::size_t>(std::max_element(old_cells.begin(), old_cells.end()) - old_cells.begin());
+    if (w.plates[target].alive && old_cells[target] > grid.size() / 100) {
+      const auto fresh = static_cast<std::uint16_t>(w.plates.size());
+      Vec3 sink_sum{0.0, 0.0, 0.0}, keep_sum{0.0, 0.0, 0.0};
+      const bool has_continent = cont_cells[target] > all[target] / 20;
+      Vec3 cut{0.0, 0.0, 1.0};
+      if (!has_continent) {  // Fracture through the old region; the older side founders.
+        Vec3 old_centre{0.0, 0.0, 0.0};
+        for (unsigned i = 0; i < grid.size(); ++i)
+          if (w.cells[i].plate == target && w.cells[i].age_myr > r.foundering_age_myr) old_centre = add(old_centre, grid.point(i));
+        const Vec3 oc = normalize(old_centre);
+        cut = random_unit(w.rng_state);
+        cut = normalize(sub(cut, scale(oc, dot(cut, oc))));
+        double side_age[2] = {0.0, 0.0};
+        std::size_t side_n[2] = {0, 0};
+        for (unsigned i = 0; i < grid.size(); ++i)
+          if (w.cells[i].plate == target) {
+            const int k = dot(grid.point(i), cut) > 0.0;
+            side_age[k] += w.cells[i].age_myr;
+            ++side_n[k];
+          }
+        if (side_n[0] && side_n[1] && side_age[0] / side_n[0] > side_age[1] / side_n[1]) cut = scale(cut, -1.0);
+      }
+      // With a continent, the founding ocean is the oceanic crust connected to the old floor,
+      // so small enclosed seas stay with their continent.
+      std::vector<char> sink(grid.size(), 0);
+      if (has_continent) {
+        std::vector<unsigned> queue;
+        for (unsigned i = 0; i < grid.size(); ++i) {
+          const auto& c = w.cells[i];
+          if (c.plate == target && c.crust == Crust::oceanic && c.age_myr > r.foundering_age_myr) { sink[i] = 1; queue.push_back(i); }
+        }
+        for (std::size_t q = 0; q < queue.size(); ++q)
+          for (auto n : grid.neighbors(queue[q]))
+            if (!sink[n] && w.cells[n].plate == target && w.cells[n].crust == Crust::oceanic) { sink[n] = 1; queue.push_back(n); }
+      }
+      for (unsigned i = 0; i < grid.size(); ++i) {
+        auto& c = w.cells[i];
+        if (c.plate != target) continue;
+        const bool sinks = has_continent ? sink[i] != 0 : dot(grid.point(i), cut) > 0.0;
+        if (sinks) { c.plate = fresh; sink_sum = add(sink_sum, grid.point(i)); }
+        else keep_sum = add(keep_sum, grid.point(i));
+      }
+      Plate sinking = w.plates[target];
+      if (length(sink_sum) > 1e-9 && length(keep_sum) > 1e-9) {
+        const Vec3 cs = normalize(sink_sum), ck = normalize(keep_sum);
+        const Vec3 toward = sub(ck, scale(cs, dot(ck, cs)));
+        if (length(toward) > 1e-9)
+          sinking.omega_rad_per_myr = add(sinking.omega_rad_per_myr, scale(cross(cs, normalize(toward)), mean_rate));
+      }
+      add_plate(w, sinking);
+      ++live;
+      ++w.stats.initiations;
+    }
   }
   const auto period = static_cast<long long>(std::floor(w.time_myr / r.reorganization_interval_myr));
   const auto before = static_cast<long long>(std::floor((w.time_myr - dt) / r.reorganization_interval_myr));
@@ -672,6 +780,172 @@ void derive_surface(World& w, const Grid& grid) {
       c.elevation_m = coast ? 50.0 + 0.6 * c.orogeny_m : 400.0 + c.orogeny_m;
     }
   }
+}
+
+namespace {
+
+// Seeded 3D gradient noise (improved-Perlin style, own hash), range about [-1, 1].
+double hash01(std::int64_t x, std::int64_t y, std::int64_t z, std::uint64_t seed) {
+  std::uint64_t h = seed ^ (static_cast<std::uint64_t>(x) * 0x9E3779B97F4A7C15ull) ^
+                    (static_cast<std::uint64_t>(y) * 0xC2B2AE3D27D4EB4Full) ^ (static_cast<std::uint64_t>(z) * 0x165667B19E3779F9ull);
+  return static_cast<double>(next(h) >> 11) * 0x1.0p-53;
+}
+double grad_dot(std::int64_t x, std::int64_t y, std::int64_t z, std::uint64_t seed, double dx, double dy, double dz) {
+  const double u = hash01(x, y, z, seed) * two_pi, v = hash01(x, y, z, seed ^ 0xABCDEFull) * 2.0 - 1.0;
+  const double r = std::sqrt(1.0 - v * v);
+  return r * std::cos(u) * dx + r * std::sin(u) * dy + v * dz;
+}
+double fade(double t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); }
+double noise3(const Vec3& p, std::uint64_t seed) {
+  const double fx = std::floor(p[0]), fy = std::floor(p[1]), fz = std::floor(p[2]);
+  const auto x = static_cast<std::int64_t>(fx), y = static_cast<std::int64_t>(fy), z = static_cast<std::int64_t>(fz);
+  const double dx = p[0] - fx, dy = p[1] - fy, dz = p[2] - fz;
+  const double u = fade(dx), v = fade(dy), t = fade(dz);
+  auto lerp = [](double a, double b, double k) { return a + (b - a) * k; };
+  const double c000 = grad_dot(x, y, z, seed, dx, dy, dz), c100 = grad_dot(x + 1, y, z, seed, dx - 1, dy, dz);
+  const double c010 = grad_dot(x, y + 1, z, seed, dx, dy - 1, dz), c110 = grad_dot(x + 1, y + 1, z, seed, dx - 1, dy - 1, dz);
+  const double c001 = grad_dot(x, y, z + 1, seed, dx, dy, dz - 1), c101 = grad_dot(x + 1, y, z + 1, seed, dx - 1, dy, dz - 1);
+  const double c011 = grad_dot(x, y + 1, z + 1, seed, dx, dy - 1, dz - 1), c111 = grad_dot(x + 1, y + 1, z + 1, seed, dx - 1, dy - 1, dz - 1);
+  return 1.7 * lerp(lerp(lerp(c000, c100, u), lerp(c010, c110, u), v), lerp(lerp(c001, c101, u), lerp(c011, c111, u), v), t);
+}
+double fbm(const Vec3& p, std::uint64_t seed, unsigned octaves) {
+  double sum = 0.0, amp = 0.5, norm = 0.0;
+  Vec3 q = p;
+  for (unsigned o = 0; o < octaves; ++o) {
+    sum += amp * noise3(q, seed + o * 7919);
+    norm += amp;
+    amp *= 0.5;
+    q = scale(q, 2.03);
+  }
+  return norm > 0.0 ? sum / norm : 0.0;
+}
+
+// Barycentric weights of `d` in the grid's local triangle fan: (centre, a, b) and weights.
+struct Bary { unsigned i, a, b; double wi, wa, wb; };
+Bary locate(const Grid& grid, const Vec3& d) {
+  const unsigned i = grid.nearest(d);
+  const Vec3& p = grid.point(i);
+  const auto& nb = grid.neighbors(i);
+  const Vec3 e1 = normalize(sub(grid.point(nb[0]), scale(p, dot(grid.point(nb[0]), p))));
+  const Vec3 e2 = cross(p, e1);
+  std::array<std::pair<double, unsigned>, 6> fan{};
+  for (unsigned k = 0; k < 6; ++k) {
+    const Vec3 q = sub(grid.point(nb[k]), p);
+    fan[k] = {std::atan2(dot(q, e2), dot(q, e1)), nb[k]};
+  }
+  std::sort(fan.begin(), fan.end());
+  Bary best{i, i, i, 1.0, 0.0, 0.0};
+  double best_min = -1e300;
+  for (unsigned k = 0; k < 6; ++k) {
+    const unsigned ia = fan[k].second, ib = fan[(k + 1) % 6].second;
+    const Vec3 &a = grid.point(ia), &b = grid.point(ib);
+    const double v0 = dot(d, cross(a, b)), v1 = dot(d, cross(b, p)), v2 = dot(d, cross(p, a));
+    const double sum = v0 + v1 + v2;
+    if (sum <= 0.0) continue;
+    const double m = std::min({v0, v1, v2}) / sum;
+    // Containing triangle has all weights >= 0; otherwise keep the least-outside one, clamped.
+    if (m > best_min) {
+      best_min = m;
+      const double c0 = std::max(0.0, v0), c1 = std::max(0.0, v1), c2 = std::max(0.0, v2), cs = c0 + c1 + c2;
+      best = {i, ia, ib, c0 / cs, c1 / cs, c2 / cs};
+    }
+  }
+  return best;
+}
+
+}  // namespace
+
+double sample_elevation(const World& w, const Grid& grid, const Vec3& d) {
+  const Bary t = locate(grid, d);
+  return t.wi * w.cells[t.i].elevation_m + t.wa * w.cells[t.a].elevation_m + t.wb * w.cells[t.b].elevation_m;
+}
+
+SurfaceField bake_surface(const World& w, const Grid& grid) {
+  SurfaceField f;
+  const unsigned n = grid.size();
+  f.seed = w.recipe.seed ^ 0xC0A57ull;
+  f.spacing_rad = grid.spacing_rad();
+  f.land.resize(n);
+  for (unsigned i = 0; i < n; ++i) f.land[i] = w.cells[i].crust == Crust::continental ? 1.0 : 0.0;
+  // Two smoothing passes turn the cell-shaped mask into a soft field whose 0.5 contour is
+  // a smooth curve, not the grid's polygon outline.
+  std::vector<double> t(n);
+  for (int pass = 0; pass < 2; ++pass) {
+    for (unsigned i = 0; i < n; ++i) {
+      double s = f.land[i] * 2.0;
+      for (auto k : grid.neighbors(i)) s += f.land[k];
+      t[i] = s / 8.0;
+    }
+    f.land.swap(t);
+  }
+  // Keep the sim's truth at every cell centre: land cells stay above the contour and sea
+  // cells below it, so one-cell islands and straits survive as small rounded features.
+  for (unsigned i = 0; i < n; ++i)
+    f.land[i] = w.cells[i].crust == Crust::continental ? std::max(f.land[i], 0.6) : std::min(f.land[i], 0.4);
+  // Each side's elevation, extended across the coast so interpolation never mixes a
+  // mountain with an abyss: under the sea, land_m continues the shore; under land, sea_m
+  // continues the shelf.
+  f.land_m.assign(n, 0.0);
+  f.sea_m.assign(n, 0.0);
+  std::vector<char> has_land(n, 0), has_sea(n, 0);
+  for (unsigned i = 0; i < n; ++i) {
+    if (w.cells[i].crust == Crust::continental) { f.land_m[i] = std::max(20.0, w.cells[i].elevation_m); has_land[i] = 1; }
+    else { f.sea_m[i] = std::min(-20.0, w.cells[i].elevation_m); has_sea[i] = 1; }
+  }
+  for (int pass = 0; pass < 3; ++pass) {
+    auto nl = has_land, ns = has_sea;
+    for (unsigned i = 0; i < n; ++i) {
+      double sl = 0.0, ss = 0.0;
+      int cl = 0, cs = 0;
+      for (auto k : grid.neighbors(i)) {
+        if (has_land[k]) { sl += f.land_m[k]; ++cl; }
+        if (has_sea[k]) { ss += f.sea_m[k]; ++cs; }
+      }
+      if (!has_land[i]) { f.land_m[i] = cl ? std::max(20.0, 0.5 * sl / cl) : 20.0; nl[i] = cl > 0; }
+      if (!has_sea[i]) { f.sea_m[i] = cs ? std::min(-20.0, 0.5 * ss / cs) : -120.0; ns[i] = cs > 0; }
+    }
+    has_land.swap(nl);
+    has_sea.swap(ns);
+  }
+  // Soften both relief fields once, so linear interpolation shows no triangle facets.
+  for (auto* v : {&f.land_m, &f.sea_m}) {
+    std::vector<double> o(n);
+    for (unsigned i = 0; i < n; ++i) {
+      double s = 2.0 * (*v)[i];
+      for (auto k : grid.neighbors(i)) s += (*v)[k];
+      o[i] = s / 8.0;
+    }
+    v->swap(o);
+  }
+  return f;
+}
+
+double sample_surface(const SurfaceField& f, const Grid& grid, const Vec3& d, unsigned octaves) {
+  const Bary t = locate(grid, d);
+  auto interp = [&](const std::vector<double>& v) { return t.wi * v[t.i] + t.wa * v[t.a] + t.wb * v[t.b]; };
+  double land = interp(f.land);
+  // Fractal coast: domain-warped noise whose largest feature is about two grid cells, with
+  // octaves continuing below the grid spacing. Coastlines are self-similar across scales.
+  const double freq = 1.0 / (2.0 * f.spacing_rad);
+  if (octaves > 0) {
+    const Vec3 p = scale(d, freq);
+    const Vec3 warp{fbm(add(p, Vec3{11.3, 0.0, 0.0}), f.seed + 1, 3), fbm(add(p, Vec3{0.0, 7.1, 0.0}), f.seed + 2, 3),
+                    fbm(add(p, Vec3{0.0, 0.0, 3.7}), f.seed + 3, 3)};
+    land += 0.35 * fbm(add(p, scale(warp, 0.8)), f.seed, octaves);
+  }
+  const double lm = interp(f.land_m), sm = interp(f.sea_m);
+  // Distance from the coast in field units sets how fast each side leaves sea level.
+  const double c = land - 0.5;
+  if (c >= 0.0) {
+    const double k = std::min(1.0, c / 0.25);
+    double h = 5.0 + k * k * (3.0 - 2.0 * k) * lm;
+    if (octaves > 0) h += 0.15 * lm * k * fbm(scale(d, freq * 3.0), f.seed + 99, octaves);
+    return std::max(1.0, h);
+  }
+  const double k = std::min(1.0, -c / 0.25);
+  double h = -5.0 + k * k * (3.0 - 2.0 * k) * sm;
+  if (octaves > 0) h += 0.06 * std::abs(sm) * k * fbm(scale(d, freq * 4.0), f.seed + 199, octaves);  // Abyssal hills.
+  return std::min(-1.0, h);
 }
 
 std::uint64_t fingerprint(const World& w) {
