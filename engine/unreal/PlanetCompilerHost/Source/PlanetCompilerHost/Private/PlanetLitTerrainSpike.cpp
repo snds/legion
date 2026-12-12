@@ -52,6 +52,16 @@ TWeakObjectPtr<AActor> Owned;
 TWeakObjectPtr<AActor> OwnedSun;  // The sun is its own light actor (a light component added to the spike actor drew no shadows).
 TArray<TWeakObjectPtr<AActor>> Hidden;  // The level's own sky, sun, clouds, fog and ground, hidden while the spike runs.
 TStrongObjectPtr<UMaterial> LitVertexColor;
+// "levelsun" option: the open level's own directional light lights the spike instead of a
+// spawned one. Its rotation is kept here and put back when the spike is rebuilt or unloaded.
+TWeakObjectPtr<ADirectionalLight> BorrowedSun;
+FRotator BorrowedSunRotation;
+
+void RestoreBorrowedSun()
+{
+    if (BorrowedSun.IsValid()) BorrowedSun->SetActorRotation(BorrowedSunRotation);
+    BorrowedSun.Reset();
+}
 
 void RestoreHidden()
 {
@@ -102,7 +112,7 @@ void RunSpike(const TArray<FString>& Args)
     using namespace planet::world;
     if (Args.Num() < 1)
     {
-        UE_LOG(LogPlanetLitSpike, Error, TEXT("Usage: PlanetCompiler.LitTerrainSpike <master.lwm> [level=11] [tiles=12] [lat lon] [sun elevation degrees=5]"));
+        UE_LOG(LogPlanetLitSpike, Error, TEXT("Usage: PlanetCompiler.LitTerrainSpike <master.lwm> [level=11] [tiles=12] [lat lon] [sun elevation degrees=5] [probe levelsun plainspawn noatmosun nosky noskylight nocloud]"));
         return;
     }
     if (!GEditor || GEditor->PlayWorld) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Editor world required")); return; }
@@ -163,6 +173,16 @@ void RunSpike(const TArray<FString>& Args)
     if (Owned.IsValid()) { World->EditorDestroyActor(Owned.Get(), false); Owned.Reset(); }
     if (OwnedSun.IsValid()) { World->EditorDestroyActor(OwnedSun.Get(), false); OwnedSun.Reset(); }
     RestoreHidden();
+    RestoreBorrowedSun();
+    // Options after the sun elevation, in any order, to find what stops sun shadows:
+    //   probe       3 km pillar halfway along the view
+    //   levelsun    light with the level's own directional light (not hidden, only rotated)
+    //   plainspawn  spawn the spike and sun as ordinary actors (not temporary editor actors)
+    //   noatmosun   the sun is not the atmosphere's sun light
+    //   nosky / noskylight / nocloud   leave out the Sky Atmosphere, sky light or clouds
+    TSet<FString> Opt;
+    for (int32 I = 6; I < Args.Num(); ++I) Opt.Add(Args[I].ToLower());
+    const bool bLevelSun = Opt.Contains(TEXT("levelsun"));
     const bool Dirty = World->GetOutermost()->IsDirty();
     // Hide the open level's own sky, lights, clouds, fog and ground so only the spike lights the
     // scene and no template landscape overlaps the patch.
@@ -177,6 +197,13 @@ void RunSpike(const TArray<FString>& Args)
         for (UActorComponent* C : Comps)
             Conflicts = Conflicts || C->IsA<USkyAtmosphereComponent>() || C->IsA<UVolumetricCloudComponent>() || C->IsA<ULightComponentBase>() ||
                         C->IsA<UExponentialHeightFogComponent>();
+        if (bLevelSun && !BorrowedSun.IsValid())
+            if (ADirectionalLight* DL = Cast<ADirectionalLight>(Other))
+            {
+                BorrowedSun = DL;
+                BorrowedSunRotation = DL->GetActorRotation();
+                continue;
+            }
         if (Conflicts && !Other->IsTemporarilyHiddenInEditor())
         {
             Other->SetIsTemporarilyHiddenInEditor(true);
@@ -188,6 +215,7 @@ void RunSpike(const TArray<FString>& Args)
     SP.bTemporaryEditorActor = true;
     SP.bCreateActorPackage = false;
     SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    if (Opt.Contains(TEXT("plainspawn"))) { SP.ObjectFlags = RF_Transient; SP.bTemporaryEditorActor = false; }  // Ordinary actors, still never saved.
     AActor* A = World->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
     if (!A) return;
     USceneComponent* Root = NewObject<USceneComponent>(A, TEXT("Root"));
@@ -276,29 +304,43 @@ void RunSpike(const TArray<FString>& Args)
     // The sun as a regular directional light actor (spawned like the spike actor). The first
     // version added a light component to the spike actor: it lit the scene but never entered
     // shadow rendering (no shadow frustums, no virtual shadow pages, a 3 km pillar cast none).
-    ADirectionalLight* SunActor = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+    ADirectionalLight* SunActor = nullptr;
+    if (bLevelSun) SunActor = BorrowedSun.Get();
+    if (!SunActor)
+    {
+        SunActor = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+        OwnedSun = SunActor;
+    }
     UDirectionalLightComponent* Sun = SunActor ? Cast<UDirectionalLightComponent>(SunActor->GetLightComponent()) : nullptr;
     if (!Sun) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Could not spawn the sun")); return; }
-    OwnedSun = SunActor;
-    SunActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
-    Sun->SetIntensity(10.0f);
-    Sun->SetLightSourceAngle(0.53f);
-    Sun->SetAtmosphereSunLight(true);
-    Sun->SetAtmosphereSunLightIndex(0);
-    Sun->SetCastShadows(true);
-    Sun->CastRaytracedShadow = ECastRayTracedShadow::Enabled;   // Ray-traced sun shadows, not the project default.
-    Sun->SetDynamicShadowDistanceMovableLight(4.0e6f);         // 40 km for cascaded maps (virtual shadow maps ignore it).
-    Sun->SetDynamicShadowCascades(4);
-    Sun->MarkRenderStateDirty();
+    if (!bLevelSun)  // The level's own sun keeps all its settings; only its direction changes.
+    {
+        SunActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+        Sun->SetIntensity(10.0f);
+        Sun->SetLightSourceAngle(0.53f);
+        Sun->SetAtmosphereSunLight(!Opt.Contains(TEXT("noatmosun")));
+        Sun->SetAtmosphereSunLightIndex(0);
+        Sun->SetCastShadows(true);
+        Sun->CastRaytracedShadow = ECastRayTracedShadow::Enabled;   // Ray-traced sun shadows, not the project default.
+        Sun->SetDynamicShadowDistanceMovableLight(4.0e6f);         // 40 km for cascaded maps (virtual shadow maps ignore it).
+        Sun->SetDynamicShadowCascades(4);
+        Sun->MarkRenderStateDirty();
+    }
     const float SunElevation = Args.Num() > 5 ? FCString::Atof(*Args[5]) : 5.0f;  // Low sun: long shadows across the range.
 
-    USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
-    Sky->SetBottomRadius(float(R / 1000.0));
-    Add(Sky);
-    USkyLightComponent* SkyLight = NewObject<USkyLightComponent>(A);
-    SkyLight->bRealTimeCapture = true;
-    SkyLight->SetMobility(EComponentMobility::Movable);
-    Add(SkyLight);
+    if (!Opt.Contains(TEXT("nosky")))
+    {
+        USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
+        Sky->SetBottomRadius(float(R / 1000.0));
+        Add(Sky);
+    }
+    if (!Opt.Contains(TEXT("noskylight")))
+    {
+        USkyLightComponent* SkyLight = NewObject<USkyLightComponent>(A);
+        SkyLight->bRealTimeCapture = true;
+        SkyLight->SetMobility(EComponentMobility::Movable);
+        Add(SkyLight);
+    }
 
     // Clouds: Unreal's sample cloud material when the engine ships one; logged if absent.
     const TCHAR* CloudPaths[] = {
@@ -307,7 +349,7 @@ void RunSpike(const TArray<FString>& Args)
     UMaterialInterface* CloudMat = nullptr;
     for (const TCHAR* Path : CloudPaths)
         if (!CloudMat) CloudMat = LoadObject<UMaterialInterface>(nullptr, Path);
-    if (CloudMat)
+    if (CloudMat && !Opt.Contains(TEXT("nocloud")))
     {
         UVolumetricCloudComponent* Cloud = NewObject<UVolumetricCloudComponent>(A);
         Cloud->SetMaterial(CloudMat);
@@ -326,7 +368,7 @@ void RunSpike(const TArray<FString>& Args)
     // Shadow probe (7th argument "probe"): a 300 m square, 3 km tall pillar halfway along the
     // view, standing on the terrain's peak height. If the terrain receives sun shadows, the
     // pillar's shadow must lie across it; if it does not, shadows never reach the terrain.
-    bool bProbe = Args.Num() > 6 && Args[6] == TEXT("probe");
+    const bool bProbe = Opt.Contains(TEXT("probe"));
     if (bProbe)
         if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
         {
@@ -352,13 +394,13 @@ void RunSpike(const TArray<FString>& Args)
     auto Cvar = [](const TCHAR* Name) { IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetString() : FString(TEXT("missing")); };
     const FString Json = FString::Printf(
         TEXT("{\"components\":%d,\"bounds_min_km\":[%.2f,%.2f,%.2f],\"bounds_max_km\":[%.2f,%.2f,%.2f],\"peak_local_km\":[%.2f,%.2f,%.2f],\"eye_km\":[%.2f,%.2f,%.2f],\"hidden_level_actors\":%d,\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"lit_material\":%s,")
-        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"sun_elevation_deg\":%.1f,\"sun_yaw_deg\":%.1f,\"view_yaw_deg\":%.1f,\"probe\":%s,\"rhi\":\"%s\"}"),
+        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"sun_elevation_deg\":%.1f,\"sun_yaw_deg\":%.1f,\"view_yaw_deg\":%.1f,\"probe\":%s,\"options\":\"%s\",\"sun_actor\":\"%s\",\"rhi\":\"%s\"}"),
         Components, Bounds.Min.X / 1e5, Bounds.Min.Y / 1e5, Bounds.Min.Z / 1e5, Bounds.Max.X / 1e5, Bounds.Max.Y / 1e5, Bounds.Max.Z / 1e5,
         PeakLocal.X / 1e5, PeakLocal.Y / 1e5, PeakLocal.Z / 1e5, Eye.X / 1e5, Eye.Y / 1e5, Eye.Z / 1e5, Hidden.Num(),
         Level, Tiles * Tiles, Vertices, PeakM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
         VertexColor ? TEXT("true") : TEXT("false"), GRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
         *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")), SunElevation, Sun->GetComponentRotation().Yaw, ViewYaw, bProbe ? TEXT("true") : TEXT("false"),
-        GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"));
+        *FString::Join(Opt.Array(), TEXT(" ")), *SunActor->GetActorNameOrLabel(), GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"));
     FFileHelper::SaveStringToFile(Json, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlanetLitTerrainSpike.json")));
     UE_LOG(LogPlanetLitSpike, Display, TEXT("LitTerrainSpike: %s"), *Json);
 }
@@ -378,6 +420,7 @@ void UnregisterPlanetLitTerrainSpike()
     if (OwnedSun.IsValid() && OwnedSun->GetWorld()) OwnedSun->GetWorld()->EditorDestroyActor(OwnedSun.Get(), false);
     OwnedSun.Reset();
     RestoreHidden();
+    RestoreBorrowedSun();
     LitVertexColor.Reset();
     if (SpikeCommand)
     {
