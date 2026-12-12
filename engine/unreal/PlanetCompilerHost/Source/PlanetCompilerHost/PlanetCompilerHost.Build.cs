@@ -25,6 +25,8 @@ public class PlanetCompilerHost : ModuleRules
             string CoreDigest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(CoreLibrary)));
             PrivateDefinitions.Add("PLANET_CORE_ARCHIVE_SHA256=\"" + CoreDigest + "\"");
         }
+        // The core's world master codec deflates its layers; link Unreal's bundled zlib.
+        AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
         PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "ToolsetRegistry", "UnrealEd", "ProceduralMeshComponent", "PhysicsCore", "Chaos", "Slate", "SlateCore", "RenderCore", "RHI" });
     }
 }
