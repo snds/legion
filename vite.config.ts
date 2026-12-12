@@ -43,6 +43,10 @@ export default defineConfig({
   // resolve under the project-pages subpath.
   base: process.env.BASE_PATH ?? '/',
   plugins: [saveDefaultsEndpoint()],
+  // Root vitest covers the web game only. labs/ (node:test) and engine/ (C++) run their own suites.
+  test: {
+    exclude: ['**/node_modules/**', '**/dist/**', 'labs/**', 'engine/**', '.tmp-*/**'],
+  },
   resolve: {
     alias: {
       '@core': resolve(__dirname, 'src/core'),
