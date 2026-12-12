@@ -107,7 +107,7 @@ void master_layers(const Fixture& fx) {
     if (!m.liquid_kind[k]) continue;
     ++wet;
     if (m.liquid_level_m[k] == m.sea_level_m) ++ocean;
-    if (m.bedrock_m[k] + m.cover_m[k] <= m.liquid_level_m[k] + 1e-3) ++below;
+    if (m.bedrock_m[k] + m.cover_m[k] <= m.liquid_level_m[k] + 0.8) ++below;  // Within storage steps.
     if (m.bedrock_m[k] < -3000.0) ++deep;
   }
   const double wet_share = double(wet) / total;
@@ -127,7 +127,11 @@ void round_trip(const Fixture& fx) {
   const world::Master back = world::read_master(path);
   check(back.res == fx.master.res && back.bedrock_m == fx.master.bedrock_m && back.liquid_level_m == fx.master.liquid_level_m &&
             back.wet == fx.master.wet && back.liquid_kind == fx.master.liquid_kind && back.base_octaves == fx.master.base_octaves,
-        "master survives a write and read unchanged");
+        "master survives a compressed write and read unchanged");
+  const auto bytes = std::filesystem::file_size(path);
+  const auto raw = 6 * fx.master.face_vertices() * (9 * sizeof(float) + 2);
+  check(bytes * 4 < raw, "compressed master is under a quarter of its raw size");
+  std::cout << "  master file: " << bytes << " bytes vs " << raw << " raw\n";
   std::filesystem::remove(path);
   const world::Master again = world::bake_master(fx.world, fx.grid, fx.field, [] { world::MasterRecipe r; r.res = 64; return r; }());
   check(again.bedrock_m == fx.master.bedrock_m && again.liquid_level_m == fx.master.liquid_level_m, "master bake is deterministic");

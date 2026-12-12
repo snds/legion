@@ -84,7 +84,7 @@ This is a coarse kinematic history for later baking stages. It is not a force-ba
 
 `planet/world_master.hpp` turns a W0 history into a planet stored as separate layers on one cube-sphere vertex grid. Water, loose cover and ice sit on top of the bedrock and are never baked into it.
 
-- **Layers:** bedrock, edit (for erosion later), cover thickness and kind, ice, liquid level and kind, wet mask, crust age, continental fraction, orogeny. File format `legion-world-master.v1` (`write_master` / `read_master`).
+- **Layers:** bedrock, edit (for erosion later), cover thickness and kind, ice, liquid level and kind, wet mask, crust age, continental fraction, orogeny. File format `legion-world-master.v2` (`write_master` / `read_master`): fixed storage steps, neighbour prediction and deflate, about 11 MB for a 9.8 km master; v1 files still read.
 - **Seams:** points on face edges and corners share one integer lattice key on every face, so they sample identically.
 - **Water:** the largest connected region below sea level is the ocean. A priority flood gives each vertex its spill level. Closed basins hold lakes as large as their catchment can feed.
 - **Detail:** `Detail::surface_m(direction, level)` is the analytic surface at that level's octaves plus the edit layer. Octaves telescope, so each level adds only finer detail. `continuous_level` and `MeshSampler::rendered_m` blend neighbouring levels, so a descent never pops.

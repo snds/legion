@@ -17,7 +17,7 @@
 namespace planet::world {
 using tectonics::Vec3;
 
-inline constexpr const char* master_format = "legion-world-master.v1";
+inline constexpr const char* master_format = "legion-world-master.v2";
 
 // ---- Cube addressing ---------------------------------------------------------------------
 // Lattice coordinates are integers in [-lattice_q, lattice_q] on each face. A point on a face
@@ -88,6 +88,10 @@ struct LayerSample {
 enum class Filter { catmull_rom, nearest };  // nearest exists only as a planted defect for tests.
 [[nodiscard]] LayerSample sample_master(const Master& master, const Vec3& unit, Filter filter = Filter::catmull_rom);
 
+// v2 files store each layer at a fixed step (bedrock 1 m, water level 0.1 m, cover 0.5 m,
+// crust age 1 Myr, orogeny 10 m, masks 1/255), predicted from neighbouring vertices and deflated. The bake already snaps to these
+// steps, so a write and read returns exactly the baked master. v1 files still read.
+void quantize_layers(Master& master);
 void write_master(const Master& master, const std::filesystem::path& path);
 [[nodiscard]] Master read_master(const std::filesystem::path& path);
 

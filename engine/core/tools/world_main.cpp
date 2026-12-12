@@ -248,6 +248,10 @@ int main(int argc, char** argv) {
     const world::Master master = world::bake_master(w, grid, field, mr);
     const auto t2 = clock::now();
     world::write_master(master, dir / "planet.lwm");
+    const auto tr0 = clock::now();
+    const world::Master reread = world::read_master(dir / "planet.lwm");
+    const double read_ms = std::chrono::duration<double, std::milli>(clock::now() - tr0).count();
+    if (reread.bedrock_m != master.bedrock_m || reread.liquid_level_m != master.liquid_level_m) throw std::runtime_error("master did not round-trip");
     write_layer_maps(master, dir, map_width);
     const world::Detail detail(master, grid, field);
 
@@ -296,7 +300,7 @@ int main(int argc, char** argv) {
     std::ofstream s(dir / "summary.json");
     s << "{\n  \"format\": \"" << master.format << "\",\n  \"seed\": " << r.seed << ",\n  \"res\": " << res
       << ",\n  \"vertex_km\": " << master.radius_m * (pi / 2) / res / 1000.0 << ",\n  \"base_octaves\": " << master.base_octaves
-      << ",\n  \"master_bytes\": " << std::filesystem::file_size(dir / "planet.lwm") << ",\n  \"wet_fraction\": "
+      << ",\n  \"master_read_ms\": " << read_ms << ",\n  \"master_bytes\": " << std::filesystem::file_size(dir / "planet.lwm") << ",\n  \"wet_fraction\": "
       << double(wet) / master.liquid_kind.size() << ",\n  \"lake_fraction\": " << double(lakes) / master.liquid_kind.size()
       << ",\n  \"coast_lat\": " << std::asin(ground[2]) * 180 / pi << ",\n  \"coast_lon\": " << std::atan2(ground[1], ground[0]) * 180 / pi
       << ",\n  \"history_ms\": " << std::chrono::duration<double, std::milli>(t1 - t0).count() << ",\n  \"master_bake_ms\": " << ms
