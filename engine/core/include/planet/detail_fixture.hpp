@@ -18,6 +18,11 @@ struct DetailFixture {
   std::vector<float> inputs;                    // 4 per vertex: offsets from the tile-centre inputs.
   std::vector<double> reference;                // Double reference height per vertex.
   std::vector<float> cpu_float;                 // C++ float mirror, above h_ref.
+  // Master-sampling path: the shader reads master_inputs itself (frames carry the centre
+  // inputs and texel anchor); cpu_float_master is the C++ float mirror of that path.
+  std::uint32_t master_res = 0;
+  std::vector<Float4> master_inputs;
+  std::vector<float> cpu_float_master;
   [[nodiscard]] std::size_t vertices_per_tile() const;
 };
 
@@ -37,7 +42,9 @@ struct DetailCheck {
 // Holds GPU heights (above each tile's h_ref, in fixture vertex order) to the reference with
 // the limits of scripts/check-detail-shader.py; mirror_tolerance_m applies from level 16 on
 // (0.1 mm under strict IEEE compilers; pass a negative value to skip it on fast-math GPUs).
+// master_path: the heights came from the master-sampling kernel, so compare them with
+// cpu_float_master instead of cpu_float.
 [[nodiscard]] DetailCheck check_detail_fixture(const DetailFixture& fixture, const std::vector<float>& gpu,
-                                               double mirror_tolerance_m = 1e-4);
+                                               double mirror_tolerance_m = 1e-4, bool master_path = false);
 
 }  // namespace planet::world

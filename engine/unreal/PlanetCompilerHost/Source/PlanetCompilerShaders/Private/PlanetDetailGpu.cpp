@@ -9,6 +9,8 @@
 #include "RHIGPUReadback.h"
 #include "ShaderParameterStruct.h"
 
+#include <type_traits>
+
 class FDetailTileCS final : public FGlobalShader
 {
 public:
@@ -30,40 +32,70 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FDetailTileCS, "/PlanetCore/DetailTile.usf", "DetailTileCS", SF_Compute);
 
+class FDetailTileMasterCS final : public FGlobalShader
+{
+public:
+    DECLARE_GLOBAL_SHADER(FDetailTileMasterCS);
+    SHADER_USE_PARAMETER_STRUCT(FDetailTileMasterCS, FGlobalShader);
+
+    BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+        SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDetailTile>, DetailTiles)
+        SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, DetailMaster)
+        SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float>, DetailHeights)
+        SHADER_PARAMETER(uint32, DetailTileCount)
+    END_SHADER_PARAMETER_STRUCT()
+
+    static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+    {
+        return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+    }
+};
+
+IMPLEMENT_GLOBAL_SHADER(FDetailTileMasterCS, "/PlanetCore/DetailTile.usf", "DetailTileMasterCS", SF_Compute);
+
 namespace PlanetDetailGpu
 {
-FResult RunTiles(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayView<FVector4f> Inputs)
+namespace
+{
+// Shared by both kernels: Second is per-vertex inputs (DetailTileCS) or the master
+// (DetailTileMasterCS); the shaders differ only in that one buffer.
+template <class ShaderType>
+FResult Run(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayView<FVector4f> Second, bool bSecondIsMaster)
 {
     FResult Result;
     const uint32 TileCount = FrameBytes ? Frames.Num() / FrameBytes : 0;
-    if (TileCount == 0 || Frames.Num() % FrameBytes != 0 || uint32(Inputs.Num()) != TileCount * VerticesPerTile || TileCount > 65535)
+    if (TileCount == 0 || Frames.Num() % FrameBytes != 0 || TileCount > 65535 || Second.Num() == 0 ||
+        (!bSecondIsMaster && uint32(Second.Num()) != TileCount * VerticesPerTile))
     {
         Result.Error = TEXT("frame bytes, tile count and inputs do not agree");
         return Result;
     }
     Result.Heights.SetNumZeroed(TileCount * VerticesPerTile);
     TArray<uint8> FrameData(Frames);
-    TArray<FVector4f> InputData(Inputs);
+    TArray<FVector4f> SecondData(Second);
     FResult* Out = &Result;
 
     ENQUEUE_RENDER_COMMAND(PlanetDetailTiles)(
-        [FrameData = MoveTemp(FrameData), InputData = MoveTemp(InputData), FrameBytes, TileCount, Out](FRHICommandListImmediate& RHICmdList)
+        [FrameData = MoveTemp(FrameData), SecondData = MoveTemp(SecondData), FrameBytes, TileCount, bSecondIsMaster, Out](
+            FRHICommandListImmediate& RHICmdList)
         {
             FRDGBuilder GraphBuilder(RHICmdList);
             FRDGBufferRef Tiles = CreateStructuredBuffer(GraphBuilder, TEXT("PlanetDetail.Tiles"), FrameBytes, TileCount,
                 FrameData.GetData(), FrameData.Num());
-            FRDGBufferRef In = CreateStructuredBuffer(GraphBuilder, TEXT("PlanetDetail.Inputs"), sizeof(FVector4f), InputData.Num(),
-                InputData.GetData(), InputData.Num() * sizeof(FVector4f));
+            FRDGBufferRef SecondBuffer = CreateStructuredBuffer(GraphBuilder,
+                bSecondIsMaster ? TEXT("PlanetDetail.Master") : TEXT("PlanetDetail.Inputs"), sizeof(FVector4f), SecondData.Num(),
+                SecondData.GetData(), SecondData.Num() * sizeof(FVector4f));
             FRDGBufferRef Heights = GraphBuilder.CreateBuffer(
                 FRDGBufferDesc::CreateStructuredDesc(sizeof(float), Out->Heights.Num()), TEXT("PlanetDetail.Heights"));
 
-            FDetailTileCS::FParameters* Parameters = GraphBuilder.AllocParameters<FDetailTileCS::FParameters>();
+            typename ShaderType::FParameters* Parameters = GraphBuilder.AllocParameters<typename ShaderType::FParameters>();
             Parameters->DetailTiles = GraphBuilder.CreateSRV(Tiles);
-            Parameters->DetailInputs = GraphBuilder.CreateSRV(In);
+            if constexpr (std::is_same_v<ShaderType, FDetailTileMasterCS>) Parameters->DetailMaster = GraphBuilder.CreateSRV(SecondBuffer);
+            else Parameters->DetailInputs = GraphBuilder.CreateSRV(SecondBuffer);
             Parameters->DetailHeights = GraphBuilder.CreateUAV(Heights);
             Parameters->DetailTileCount = TileCount;
 
-            TShaderMapRef<FDetailTileCS> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
+            TShaderMapRef<ShaderType> Shader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
             const int32 Groups = FMath::DivideAndRoundUp(int32(TileQuads + 1), 8);  // DETAIL_GROUP in DetailTileKernel.ush.
             FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PlanetDetailTiles %u", TileCount), Shader, Parameters,
                 FIntVector(Groups, Groups, int32(TileCount)));
@@ -91,5 +123,16 @@ FResult RunTiles(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayVi
         });
     FlushRenderingCommands();
     return Result;
+}
+}
+
+FResult RunTiles(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayView<FVector4f> Inputs)
+{
+    return Run<FDetailTileCS>(Frames, FrameBytes, Inputs, false);
+}
+
+FResult RunTilesFromMaster(TConstArrayView<uint8> Frames, uint32 FrameBytes, TConstArrayView<FVector4f> MasterInputs)
+{
+    return Run<FDetailTileMasterCS>(Frames, FrameBytes, MasterInputs, true);
 }
 }

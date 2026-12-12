@@ -43,6 +43,18 @@ void RunDetailGpuCheck()
     const DetailCheck Strict = check_detail_fixture(Fixture, Gpu, 1e-4);
     const DetailCheck Loose = check_detail_fixture(Fixture, Gpu, -1.0);
 
+    // The master-sampling kernel: the shader reads the master, no per-vertex CPU work.
+    TConstArrayView<FVector4f> Master(reinterpret_cast<const FVector4f*>(Fixture.master_inputs.data()), int32(Fixture.master_inputs.size()));
+    const PlanetDetailGpu::FResult MasterRun = PlanetDetailGpu::RunTilesFromMaster(Frames, FrameBytes, Master);
+    if (!MasterRun.bOk)
+    {
+        UE_LOG(LogPlanetDetailGpu, Error, TEXT("DetailGpuCheck (master sampling): %s"), *MasterRun.Error);
+        return;
+    }
+    const std::vector<float> GpuMaster(MasterRun.Heights.GetData(), MasterRun.Heights.GetData() + MasterRun.Heights.Num());
+    const DetailCheck MasterStrict = check_detail_fixture(Fixture, GpuMaster, 1e-4, true);
+    const DetailCheck MasterLoose = check_detail_fixture(Fixture, GpuMaster, -1.0, true);
+
     // Throughput: 4,096 tiles (4.5 M vertices) built by repeating the fixture's tiles.
     const int32 BatchTiles = 4096, FixtureTiles = int32(Fixture.frames.size());
     TArray<uint8> BatchFrames;
@@ -57,22 +69,28 @@ void RunDetailGpuCheck()
     }
     PlanetDetailGpu::RunTiles(BatchFrames, FrameBytes, BatchInputs);  // Warm: shader and allocations.
     const PlanetDetailGpu::FResult Batch = PlanetDetailGpu::RunTiles(BatchFrames, FrameBytes, BatchInputs);
+    PlanetDetailGpu::RunTilesFromMaster(BatchFrames, FrameBytes, Master);
+    const PlanetDetailGpu::FResult MasterBatch = PlanetDetailGpu::RunTilesFromMaster(BatchFrames, FrameBytes, Master);
 
     const FString Json = FString::Printf(
-        TEXT("{\"rhi\":\"%s\",\"fixture_bake_ms\":%.1f,\"strict\":%s,\"loose\":%s,\"batch_tiles\":%d,\"batch_submit_to_idle_ms\":%.3f,\"us_per_tile\":%.3f}"),
+        TEXT("{\"rhi\":\"%s\",\"fixture_bake_ms\":%.1f,\"strict\":%s,\"loose\":%s,\"master_strict\":%s,\"master_loose\":%s,")
+        TEXT("\"batch_tiles\":%d,\"batch_submit_to_idle_ms\":%.3f,\"us_per_tile\":%.3f,\"master_batch_submit_to_idle_ms\":%.3f,\"master_us_per_tile\":%.3f}"),
         GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"), BakeMs, UTF8_TO_TCHAR(Strict.json().c_str()), UTF8_TO_TCHAR(Loose.json().c_str()),
-        BatchTiles, Batch.SubmitToIdleMs, Batch.SubmitToIdleMs * 1000.0 / BatchTiles);
+        UTF8_TO_TCHAR(MasterStrict.json().c_str()), UTF8_TO_TCHAR(MasterLoose.json().c_str()),
+        BatchTiles, Batch.SubmitToIdleMs, Batch.SubmitToIdleMs * 1000.0 / BatchTiles,
+        MasterBatch.SubmitToIdleMs, MasterBatch.SubmitToIdleMs * 1000.0 / BatchTiles);
     const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlanetDetailGpuCheck.json"));
     FFileHelper::SaveStringToFile(Json, *Path);
-    UE_LOG(LogPlanetDetailGpu, Display, TEXT("DetailGpuCheck %s (strict %s): %s"), Loose.ok ? TEXT("PASS") : TEXT("FAIL"),
-        Strict.ok ? TEXT("pass") : TEXT("fail"), *Json);
+    UE_LOG(LogPlanetDetailGpu, Display, TEXT("DetailGpuCheck %s (strict %s), master sampling %s (strict %s): %s"),
+        Loose.ok ? TEXT("PASS") : TEXT("FAIL"), Strict.ok ? TEXT("pass") : TEXT("fail"),
+        MasterLoose.ok ? TEXT("PASS") : TEXT("FAIL"), MasterStrict.ok ? TEXT("pass") : TEXT("fail"), *Json);
 }
 }
 
 void RegisterPlanetDetailGpuCheck()
 {
     DetailGpuCheckCommand = IConsoleManager::Get().RegisterConsoleCommand(TEXT("PlanetCompiler.DetailGpuCheck"),
-        TEXT("Run the World Engine detail shader on this GPU against the portable core's reference and time a 4,096-tile batch."),
+        TEXT("Run both World Engine detail kernels (given inputs, and sampling the master) on this GPU against the portable core's reference and time 4,096-tile batches."),
         FConsoleCommandDelegate::CreateStatic(&RunDetailGpuCheck));
 }
 

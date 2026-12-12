@@ -315,7 +315,7 @@ float shape_height_gpu(const std::array<float, 4>& in, const Vec3f& unit, float 
   return compose<float>(r, sums[0], fine[0], sums[1] + fine[1], sums[2] + fine[2], octaves > 0, frame.coast_amp);
 }
 
-GpuTileFrame pack_gpu_frame(const TileFrame& f, unsigned octaves, const ShapeParams& params) {
+GpuTileFrame pack_gpu_frame(const TileFrame& f, unsigned octaves, const ShapeParams& params, const ShapeInputs& centre, unsigned master_res) {
   GpuTileFrame g{};
   g.level = static_cast<std::uint32_t>(f.level);
   g.taylor_octaves = f.taylor_octaves;
@@ -334,6 +334,19 @@ GpuTileFrame pack_gpu_frame(const TileFrame& f, unsigned octaves, const ShapePar
   g.t0 = static_cast<float>(f.t0);
   g.size = static_cast<float>(std::ldexp(2.0, -f.level));
   g.h_ref = f.h_ref;
+  g.in_ref[0] = float(centre.land);
+  g.in_ref[1] = float(centre.land_m);
+  g.in_ref[2] = float(centre.sea_m);
+  g.in_ref[3] = float(centre.edit_m);
+  g.res = master_res;
+  if (master_res) {
+    const double x = (f.s0 + 1.0) * 0.5 * master_res, y = (f.t0 + 1.0) * 0.5 * master_res;
+    const double ix = std::floor(x), iy = std::floor(y);
+    g.texel_i = static_cast<std::int32_t>(ix);
+    g.texel_j = static_cast<std::int32_t>(iy);
+    g.texel_fx = static_cast<float>(x - ix);
+    g.texel_fy = static_cast<float>(y - iy);
+  }
   for (int s = 0; s < 3; ++s)
     for (unsigned o = 0; o < max_shape_octaves; ++o)
       for (int k = 0; k < 3; ++k) {
@@ -341,6 +354,47 @@ GpuTileFrame pack_gpu_frame(const TileFrame& f, unsigned octaves, const ShapePar
         g.frac[s][o][k] = f.anchors[s][o].frac[k];
       }
   return g;
+}
+
+namespace {
+std::array<float, 4> catmull_f(float t) {
+  const float t2 = t * t, t3 = t2 * t;
+  return {0.5f * (-t + 2.0f * t2 - t3), 0.5f * (2.0f - 5.0f * t2 + 3.0f * t3), 0.5f * (t + 4.0f * t2 - 3.0f * t3), 0.5f * (-t2 + t3)};
+}
+// Texel and fraction along one axis, clamped as sample_master clamps (i0 in [0, res-1]).
+void texel_axis(std::int32_t anchor, float frac, float offset, std::int32_t res, std::int32_t& i, float& f) {
+  const float x = frac + offset, fl = std::floor(x);
+  i = anchor + static_cast<std::int32_t>(fl);
+  f = x - fl;
+  if (i > res - 1) { f += float(i - (res - 1)); i = res - 1; }
+  if (i < 0) { f += float(i); i = 0; }
+}
+}  // namespace
+
+Float4 sample_inputs_gpu(const std::vector<Float4>& master, const GpuTileFrame& g, float ds, float dt) {
+  const std::int32_t res = static_cast<std::int32_t>(g.res), side = res + 1;
+  const float half = 0.5f * float(g.res);
+  std::int32_t i0, j0;
+  float fx, fy;
+  texel_axis(g.texel_i, g.texel_fx, ds * half, res, i0, fx);
+  texel_axis(g.texel_j, g.texel_fy, dt * half, res, j0, fy);
+  const auto wx = catmull_f(fx), wy = catmull_f(fy);
+  const std::size_t base = static_cast<std::size_t>(g.face) * static_cast<std::size_t>(side) * static_cast<std::size_t>(side);
+  Float4 out{};
+  for (int c = 0; c < 4; ++c) {
+    float sum = 0.0f;
+    for (int b = 0; b < 4; ++b) {
+      const std::int32_t j = std::clamp(j0 - 1 + b, 0, res);
+      float row = 0.0f;
+      for (int a = 0; a < 4; ++a) {
+        const std::int32_t i = std::clamp(i0 - 1 + a, 0, res);
+        row += wx[a] * (master[base + static_cast<std::size_t>(j) * side + static_cast<std::size_t>(i)][c] - g.in_ref[c]);
+      }
+      sum += wy[b] * row;
+    }
+    out[c] = sum;
+  }
+  return out;
 }
 
 }  // namespace planet::world

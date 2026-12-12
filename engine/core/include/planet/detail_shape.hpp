@@ -91,11 +91,29 @@ struct GpuTileFrame {
   std::int32_t face;
   float s0, t0, size;  // Tile centre and edge length in face coordinates, rounded to float.
   float h_ref, pad0, pad1, pad2;
+  // Master sampling on the GPU: the tile centre's inputs (land fraction, land relief, sea
+  // relief, edit), and its texel position on the face grid split into an integer texel and
+  // a float fraction, so vertex positions stay precise in float down to level 20.
+  float in_ref[4];
+  std::int32_t texel_i, texel_j;
+  float texel_fx, texel_fy;
+  std::uint32_t res;  // Master vertices per face edge minus one; 0 when not set.
+  float pad3, pad4, pad5;
   std::int32_t cell[3][max_shape_octaves][3];
   float frac[3][max_shape_octaves][3];
 };
-static_assert(sizeof(GpuTileFrame) == 4 * (54 + 2 * 3 * max_shape_octaves * 3), "GpuTileFrame must stay tightly packed");
-[[nodiscard]] GpuTileFrame pack_gpu_frame(const TileFrame& frame, unsigned octaves, const ShapeParams& params);
+static_assert(sizeof(GpuTileFrame) == 4 * (66 + 2 * 3 * max_shape_octaves * 3), "GpuTileFrame must stay tightly packed");
+// `centre` and `master_res` fill the master-sampling fields (leave them out when the shader
+// is given per-vertex inputs instead).
+[[nodiscard]] GpuTileFrame pack_gpu_frame(const TileFrame& frame, unsigned octaves, const ShapeParams& params,
+                                          const ShapeInputs& centre = {}, unsigned master_res = 0);
+
+// The master's detail inputs as the shader reads them: per face, (res + 1)^2 float4 of
+// (land fraction, land relief, sea relief, edit), rows of increasing t.
+using Float4 = std::array<float, 4>;
+// Float32 mirror of the shader's master sampling: Catmull-Rom over the face grid, as
+// sample_master does, returning offsets from the tile-centre inputs.
+[[nodiscard]] Float4 sample_inputs_gpu(const std::vector<Float4>& master_inputs, const GpuTileFrame& frame, float ds, float dt);
 
 // Float32 mirror of shape_height. `in` holds the vertex's inputs minus the tile-centre
 // inputs given to tile_frame; the result is the height above frame.h_ref. `unit` is the

@@ -140,6 +140,9 @@ struct TileLayers {
 };
 [[nodiscard]] TileLayers build_tile(const Detail& detail, const TileKey& key);
 
+// The master's detail inputs packed for the GPU (see sample_inputs_gpu in detail_shape.hpp).
+[[nodiscard]] std::vector<Float4> gpu_master_inputs(const Master& master);
+
 // ---- Level selection and blending --------------------------------------------------------
 struct LodParams {
   double viewport_px = 1024.0;

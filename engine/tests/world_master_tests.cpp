@@ -412,6 +412,46 @@ void no_polygon_coasts() {
   check(now.ratio < 3.0, "coast noise hides the tectonic grid's hexagon in small islands");
   check(now.area > 0.4 && now.area < 2.5, "small islands survive the coast noise at about their size");
 }
+
+// The shader samples the master itself. Its texel position is anchored on the tile centre
+// (integer texel + float fraction); planted: one absolute float texel coordinate, which at
+// level 20 rounds to steps wider than a vertex and stair-steps the inputs.
+void gpu_master_sampling(const Fixture& fx) {
+  const world::Detail detail(fx.master);
+  const auto packed = world::gpu_master_inputs(fx.master);
+  auto worst = [&](bool planted) {
+    double slope = 0.0;
+    for (int face = 0; face < 6; ++face) {
+      const int level = 20;
+      const double size = std::ldexp(2.0, -level);
+      const double s0 = -0.9 + 1.8 * uni(), t0 = -0.9 + 1.8 * uni();
+      const auto centre = detail.inputs(world::face_direction(face, s0, t0));
+      const auto frame = world::tile_frame(face, level, s0, t0, detail.octaves(level), fx.master.shape, centre);
+      auto g = world::pack_gpu_frame(frame, detail.octaves(level), fx.master.shape, centre, fx.master.res);
+      if (planted) {
+        g.texel_fx = float((s0 + 1.0) * 0.5 * fx.master.res);
+        g.texel_fy = float((t0 + 1.0) * 0.5 * fx.master.res);
+        g.texel_i = g.texel_j = 0;
+      }
+      const double spacing = fx.master.radius_m * world::level_spacing_rad(level);
+      double prev_err = 0.0;
+      for (unsigned i = 0; i <= world::tile_quads; ++i) {
+        const float ds = (float(i) - world::tile_quads * 0.5f) * (g.size / world::tile_quads);
+        const auto ref = detail.inputs(world::face_direction(face, s0 + double(ds), t0));
+        const auto got = world::sample_inputs_gpu(packed, g, ds, 0.0f);
+        const double err = (double(g.in_ref[1]) + got[1]) - ref.land_m + (double(g.in_ref[2]) + got[2]) - ref.sea_m;
+        if (i) slope = std::max(slope, std::abs(err - prev_err) / spacing);
+        prev_err = err;
+      }
+    }
+    return slope;
+  };
+  const double anchored = worst(false), planted = worst(true);
+  std::cout << "  gpu master sampling, level-20 relief slope error: anchored " << anchored << ", planted absolute float " << planted << '\n';
+  // The test master is only 64 per face; at 1,024 per face the planted error grows 16-fold.
+  check(planted > 10.0 * anchored, "planted defect: absolute float texel coordinates stair-step the inputs at level 20");
+  check(anchored < 0.001, "anchored GPU master sampling keeps input slopes under a 0.1% grade at level 20");
+}
 }  // namespace
 
 int main() {
@@ -424,6 +464,7 @@ int main() {
   no_grid_in_detail(fx);
   gpu_precision(fx);
   no_polygon_coasts();
+  gpu_master_sampling(fx);
   if (failures) std::cerr << failures << " world master check(s) failed\n";
   else std::cout << "world master: all checks passed\n";
   return failures ? 1 : 0;

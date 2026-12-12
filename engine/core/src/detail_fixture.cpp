@@ -23,9 +23,11 @@ DetailFixture make_detail_fixture(int per_level) {
   const auto master = bake_master(history, grid, field, mr);
   const Detail detail(master);
 
+  DetailFixture fx;
+  fx.master_res = master.res;
+  fx.master_inputs = gpu_master_inputs(master);
   std::uint64_t rng = 0x5eed1847ull;
   auto uni = [&] { rng = rng * 6364136223846793005ull + 1442695040888963407ull; return double(rng >> 11) * 0x1.0p-53; };
-  DetailFixture fx;
   const unsigned n = tile_quads + 1;
   auto add = [&](int face, int level, bool planted) {
     const std::int64_t count = std::int64_t{1} << level;
@@ -40,7 +42,7 @@ DetailFixture make_detail_fixture(int per_level) {
       frame.taylor_octaves = 0;
       frame.c_ref = float(centre.land - 0.5);
     }
-    const GpuTileFrame g = pack_gpu_frame(frame, oct, master.shape);
+    const GpuTileFrame g = pack_gpu_frame(frame, oct, master.shape, centre, master.res);
     fx.frames.push_back(g);
     fx.levels.push_back(static_cast<std::uint32_t>(level));
     fx.planted.push_back(planted ? 1u : 0u);
@@ -60,6 +62,9 @@ DetailFixture make_detail_fixture(int per_level) {
         // The shader's float direction, from float face coordinates.
         fx.cpu_float.push_back(shape_height_gpu(fin, face_direction_f(face, g.s0 + ds, g.t0 + dt), ds, dt, oct, master.shape.seed,
                                                 float(master.shape.base_freq), frame));
+        const auto sampled = sample_inputs_gpu(fx.master_inputs, g, ds, dt);
+        fx.cpu_float_master.push_back(shape_height_gpu(sampled, face_direction_f(face, g.s0 + ds, g.t0 + dt), ds, dt, oct,
+                                                       master.shape.seed, float(master.shape.base_freq), frame));
       }
   };
   for (int level : {0, 4, 8, 12, 15, 16, 18, 20})
@@ -68,8 +73,9 @@ DetailFixture make_detail_fixture(int per_level) {
   return fx;
 }
 
-DetailCheck check_detail_fixture(const DetailFixture& fx, const std::vector<float>& gpu, double mirror_tolerance_m) {
+DetailCheck check_detail_fixture(const DetailFixture& fx, const std::vector<float>& gpu, double mirror_tolerance_m, bool master_path) {
   DetailCheck out;
+  const auto& mirror_heights = master_path ? fx.cpu_float_master : fx.cpu_float;
   const std::size_t verts = fx.vertices_per_tile(), side = tile_quads + 1;
   if (gpu.size() != fx.frames.size() * verts) return out;
   double shipped20 = 0;
@@ -80,7 +86,7 @@ DetailCheck check_detail_fixture(const DetailFixture& fx, const std::vector<floa
     auto err = [&](std::size_t v) { return double(fx.frames[t].h_ref) + double(gpu[t * verts + v]) - fx.reference[t * verts + v]; };
     for (std::size_t v = 0; v < verts; ++v) {
       height = std::max(height, std::abs(err(v)));
-      mirror = std::max(mirror, std::abs(double(gpu[t * verts + v]) - double(fx.cpu_float[t * verts + v])));
+      mirror = std::max(mirror, std::abs(double(gpu[t * verts + v]) - double(mirror_heights[t * verts + v])));
       if (v % side + 1 < side) slope = std::max(slope, std::abs(err(v + 1) - err(v)) / fx.spacing_m[t]);
     }
     if (fx.planted[t]) { out.planted_slope = std::max(out.planted_slope, slope); continue; }

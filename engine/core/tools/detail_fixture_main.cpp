@@ -6,6 +6,7 @@
 //   char[8] "LDETFX01"; uint32 tiles, verts_per_tile, frame_bytes
 //   per tile:   GpuTileFrame frame; uint32 level, planted; double spacing_m
 //   per vertex: float4 inputs; then all double reference heights; then all float C++ mirror heights
+//   uint32 master_res; float4 master inputs, 6 * (res + 1)^2; float C++ mirror heights of the master-sampling path
 #include "planet/detail_fixture.hpp"
 
 #include <fstream>
@@ -23,7 +24,7 @@ int main(int argc, char** argv) {
   const auto fx = planet::world::make_detail_fixture(per_level);
   std::ofstream f(out, std::ios::binary);
   auto put = [&](const void* p, std::size_t bytes) { f.write(static_cast<const char*>(p), static_cast<std::streamsize>(bytes)); };
-  put("LDETFX01", 8);
+  put("LDETFX02", 8);
   const std::uint32_t header[3] = {static_cast<std::uint32_t>(fx.frames.size()), static_cast<std::uint32_t>(fx.vertices_per_tile()),
                                    static_cast<std::uint32_t>(sizeof(planet::world::GpuTileFrame))};
   put(header, sizeof header);
@@ -36,8 +37,13 @@ int main(int argc, char** argv) {
   put(fx.inputs.data(), fx.inputs.size() * sizeof(float));
   put(fx.reference.data(), fx.reference.size() * sizeof(double));
   put(fx.cpu_float.data(), fx.cpu_float.size() * sizeof(float));
+  put(&fx.master_res, 4);
+  put(fx.master_inputs.data(), fx.master_inputs.size() * sizeof(planet::world::Float4));
+  put(fx.cpu_float_master.data(), fx.cpu_float_master.size() * sizeof(float));
   // The C++ mirror against the reference: the specification must pass its own limits.
   const auto check = planet::world::check_detail_fixture(fx, fx.cpu_float);
-  std::cout << "planet-detail-fixture: " << fx.frames.size() << " tiles -> " << out << "; C++ float mirror " << check.json() << '\n';
-  return f && check.ok ? 0 : 1;
+  const auto check_master = planet::world::check_detail_fixture(fx, fx.cpu_float_master, 1e-4, true);
+  std::cout << "planet-detail-fixture: " << fx.frames.size() << " tiles -> " << out << "\n  C++ float mirror, given inputs: " << check.json()
+            << "\n  C++ float mirror, sampling the master: " << check_master.json() << '\n';
+  return f && check.ok && check_master.ok ? 0 : 1;
 }
