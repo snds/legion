@@ -13,8 +13,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/DirectionalLight.h"
-#include "Engine/StaticMeshActor.h"
-#include "DynamicMeshActor.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -51,17 +49,6 @@ namespace
 using planet::tectonics::Vec3;
 IConsoleObject* SpikeCommand = nullptr;
 TWeakObjectPtr<AActor> Owned;
-// Terrain tiles and the probe as their own actors. Meshes added as extra components of the
-// spike actor got sky light and Lumen bounce but no direct sunlight (so cast no shadow), while
-// hand-placed actors in the same scene were sunlit and shadowed (Voyager-2, 2026-12-12).
-TArray<TWeakObjectPtr<AActor>> OwnedParts;
-
-void DestroyParts()
-{
-    for (const TWeakObjectPtr<AActor>& P : OwnedParts)
-        if (P.IsValid() && P->GetWorld()) P->GetWorld()->EditorDestroyActor(P.Get(), false);
-    OwnedParts.Reset();
-}
 TWeakObjectPtr<AActor> OwnedSun;  // The sun is its own light actor (a light component added to the spike actor drew no shadows).
 TArray<TWeakObjectPtr<AActor>> Hidden;  // The level's own sky, sun, clouds, fog and ground, hidden while the spike runs.
 TStrongObjectPtr<UMaterial> LitVertexColor;
@@ -184,7 +171,6 @@ void RunSpike(const TArray<FString>& Args)
     };
 
     if (Owned.IsValid()) { World->EditorDestroyActor(Owned.Get(), false); Owned.Reset(); }
-    DestroyParts();
     if (OwnedSun.IsValid()) { World->EditorDestroyActor(OwnedSun.Get(), false); OwnedSun.Reset(); }
     RestoreHidden();
     RestoreBorrowedSun();
@@ -194,7 +180,6 @@ void RunSpike(const TArray<FString>& Args)
     //   plainspawn  spawn the spike and sun as ordinary actors (not temporary editor actors)
     //   noatmosun   the sun is not the atmosphere's sun light
     //   nosky / noskylight / nocloud   leave out the Sky Atmosphere, sky light or clouds
-//   components  old layout: meshes as extra components of one spike actor (no direct sun)
     TSet<FString> Opt;
     for (int32 I = 6; I < Args.Num(); ++I) Opt.Add(Args[I].ToLower());
     const bool bLevelSun = Opt.Contains(TEXT("levelsun"));
@@ -301,24 +286,14 @@ void RunSpike(const TArray<FString>& Args)
                 Colors->SetTriangle(T, UE::Geometry::FIndex3i(ColorIds[Tri.A], ColorIds[Tri.B], ColorIds[Tri.C]));
             }
             Vertices += Mesh.VertexCount();
-            UDynamicMeshComponent* C = nullptr;
-            const bool bComponents = Opt.Contains(TEXT("components"));
-            if (bComponents)
-                C = NewObject<UDynamicMeshComponent>(A);
-            else if (ADynamicMeshActor* TileActor = World->SpawnActor<ADynamicMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator, SP))
-            {
-                OwnedParts.Add(TileActor);
-                C = TileActor->GetDynamicMeshComponent();
-                C->SetMobility(EComponentMobility::Movable);
-            }
-            if (!C) continue;
+            UDynamicMeshComponent* C = NewObject<UDynamicMeshComponent>(A);
             C->SetMesh(MoveTemp(Mesh));
             if (VertexColor) C->SetMaterial(0, VertexColor);
             C->SetEnableRaytracing(true);
             C->SetShadowsEnabled(true);
             C->SetCastShadow(true);
             C->bCastDynamicShadow = true;
-            if (bComponents) Add(C); else C->MarkRenderStateDirty();
+            Add(C);
             C->UpdateBounds();
             Bounds += C->Bounds.GetBox();
             ++Components;
@@ -390,33 +365,21 @@ void RunSpike(const TArray<FString>& Args)
     // towards and across the view (a sun behind the camera hides every cast shadow).
     const double ViewYaw = (PeakLocal - Eye).Rotation().Yaw;
     SunActor->SetActorRotation(FRotator(-SunElevation, ViewYaw + 180.0 - 60.0, 0.0));
-    // Shadow probe (option "probe"): a 300 m square, 3 km tall pillar halfway along the
+    // Shadow probe (7th argument "probe"): a 300 m square, 3 km tall pillar halfway along the
     // view, standing on the terrain's peak height. If the terrain receives sun shadows, the
     // pillar's shadow must lie across it; if it does not, shadows never reach the terrain.
     const bool bProbe = Opt.Contains(TEXT("probe"));
     if (bProbe)
         if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
         {
-            UStaticMeshComponent* Pillar = nullptr;
-            if (Opt.Contains(TEXT("components")))
-            {
-                Pillar = NewObject<UStaticMeshComponent>(A);
-                Pillar->SetMobility(EComponentMobility::Movable);
-                Add(Pillar);
-            }
-            else if (AStaticMeshActor* PA = World->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator, SP))
-            {
-                OwnedParts.Add(PA);
-                PA->SetMobility(EComponentMobility::Movable);
-                Pillar = PA->GetStaticMeshComponent();
-            }
-            if (Pillar) { Pillar->SetStaticMesh(Cube); Pillar->SetCastShadow(true); }
+            UStaticMeshComponent* Pillar = NewObject<UStaticMeshComponent>(A);
+            Pillar->SetStaticMesh(Cube);
+            Pillar->SetMobility(EComponentMobility::Movable);
+            Pillar->SetCastShadow(true);
+            Add(Pillar);
             const FVector3d Mid = (Eye + PeakLocal) * 0.5;
-            if (Pillar)
-            {
-                Pillar->SetWorldLocation(FVector3d(Mid.X, Mid.Y, PeakLocal.Z - 150000.0));
-                Pillar->SetWorldScale3D(FVector(300.0, 300.0, 3000.0));  // The basic cube is 1 m.
-            }
+            Pillar->SetWorldLocation(FVector3d(Mid.X, Mid.Y, PeakLocal.Z - 150000.0));
+            Pillar->SetWorldScale3D(FVector(300.0, 300.0, 3000.0));  // The basic cube is 1 m.
         }
     for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
         if (Client && Client->IsPerspective())
@@ -454,7 +417,6 @@ void UnregisterPlanetLitTerrainSpike()
 {
     if (Owned.IsValid() && Owned->GetWorld()) Owned->GetWorld()->EditorDestroyActor(Owned.Get(), false);
     Owned.Reset();
-    DestroyParts();
     if (OwnedSun.IsValid() && OwnedSun->GetWorld()) OwnedSun->GetWorld()->EditorDestroyActor(OwnedSun.Get(), false);
     OwnedSun.Reset();
     RestoreHidden();
