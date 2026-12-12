@@ -82,11 +82,15 @@ FVector3d ToD(const Vec3& V) { return FVector3d(V[0], V[1], V[2]); }
 // surface appearance layer exists. Linear colours.
 FLinearColor SurfaceColor(double HeightM, double WaterM, double Wet, double SlopeCos)
 {
-    if (Wet > 0.5 && HeightM <= WaterM + 0.5) return FLinearColor(0.02f, 0.06f, 0.09f);
-    const FLinearColor Rock(0.18f, 0.16f, 0.14f), Grass(0.06f, 0.10f, 0.035f), Sand(0.45f, 0.40f, 0.30f), Snow(0.85f, 0.87f, 0.90f);
-    if (HeightM > 3200.0 && SlopeCos > 0.75) return Snow;
-    if (HeightM < WaterM + 8.0 && Wet > 0.0) return Sand;
-    return SlopeCos > 0.85 ? Grass : Rock;
+    // Smooth weights, never hard cut-offs: a per-vertex threshold draws its edge along the
+    // mesh grid (stair-stepped snow lines in the first mountain run).
+    auto Ramp = [](double X, double A, double B) { const double T = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
+    const FLinearColor Rock(0.18f, 0.16f, 0.14f), Grass(0.06f, 0.10f, 0.035f), Sand(0.45f, 0.40f, 0.30f), Snow(0.85f, 0.87f, 0.90f), Water(0.02f, 0.06f, 0.09f);
+    const double Flat = Ramp(SlopeCos, 0.72, 0.92);                         // 0 on cliffs, 1 on gentle ground.
+    FLinearColor C = FMath::Lerp(Rock, Grass, float(Flat * (1.0 - Ramp(HeightM, 2200.0, 3000.0))));
+    C = FMath::Lerp(C, Snow, float(Ramp(HeightM, 2900.0, 3500.0) * Ramp(SlopeCos, 0.55, 0.8)));
+    C = FMath::Lerp(C, Sand, float(Wet * (1.0 - Ramp(HeightM, WaterM + 2.0, WaterM + 12.0))));
+    return FMath::Lerp(C, Water, float(Wet * (1.0 - Ramp(HeightM, WaterM - 1.0, WaterM + 0.5))));
 }
 
 void RunSpike(const TArray<FString>& Args)
@@ -94,7 +98,7 @@ void RunSpike(const TArray<FString>& Args)
     using namespace planet::world;
     if (Args.Num() < 1)
     {
-        UE_LOG(LogPlanetLitSpike, Error, TEXT("Usage: PlanetCompiler.LitTerrainSpike <master.lwm> [level=11] [tiles=12] [lat lon]"));
+        UE_LOG(LogPlanetLitSpike, Error, TEXT("Usage: PlanetCompiler.LitTerrainSpike <master.lwm> [level=11] [tiles=12] [lat lon] [sun elevation degrees=5]"));
         return;
     }
     if (!GEditor || GEditor->PlayWorld) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Editor world required")); return; }
@@ -113,7 +117,7 @@ void RunSpike(const TArray<FString>& Args)
 
     // Target direction: given, or the highest land vertex with ocean within 12 vertices.
     Vec3 Target{1, 0, 0};
-    if (Args.Num() > 4)
+    if (Args.Num() > 4 && FCString::Atod(*Args[3]) > -900.0)  // lat -999 = pick automatically.
     {
         const double Lat = FMath::DegreesToRadians(FCString::Atod(*Args[3])), Lon = FMath::DegreesToRadians(FCString::Atod(*Args[4]));
         Target = {std::cos(Lat) * std::cos(Lon), std::cos(Lat) * std::sin(Lon), std::sin(Lat)};
@@ -254,13 +258,15 @@ void RunSpike(const TArray<FString>& Args)
             if (VertexColor) C->SetMaterial(0, VertexColor);
             C->SetEnableRaytracing(true);
             C->SetShadowsEnabled(true);
+            C->SetCastShadow(true);
+            C->bCastDynamicShadow = true;
             Add(C);
             C->UpdateBounds();
             Bounds += C->Bounds.GetBox();
             ++Components;
         }
 
-    // Sun: the real 0.53 degree disc, 12 degrees up from the south-east, so slopes and
+    // Sun: the real 0.53 degree disc, low in the south-east (5 degrees unless given), so
     // ridges throw long shadows.
     UDirectionalLightComponent* Sun = NewObject<UDirectionalLightComponent>(A);
     Sun->SetIntensity(10.0f);
@@ -268,8 +274,13 @@ void RunSpike(const TArray<FString>& Args)
     Sun->SetAtmosphereSunLight(true);
     Sun->SetAtmosphereSunLightIndex(0);
     Sun->SetMobility(EComponentMobility::Movable);
+    Sun->SetCastShadows(true);
+    Sun->CastRaytracedShadow = ECastRayTracedShadow::Enabled;   // Ray-traced sun shadows, not the project default.
+    Sun->SetDynamicShadowDistanceMovableLight(4.0e6f);         // 40 km: the default reaches only a few hundred metres.
+    Sun->SetDynamicShadowCascades(4);
     Add(Sun);
-    Sun->SetWorldRotation(FRotator(-12.0, 135.0, 0.0));
+    const float SunElevation = Args.Num() > 5 ? FCString::Atof(*Args[5]) : 5.0f;  // Low sun: long shadows across the range.
+    Sun->SetWorldRotation(FRotator(-SunElevation, 135.0, 0.0));
 
     USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
     Sky->SetBottomRadius(float(R / 1000.0));
@@ -311,12 +322,12 @@ void RunSpike(const TArray<FString>& Args)
     auto Cvar = [](const TCHAR* Name) { IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetString() : FString(TEXT("missing")); };
     const FString Json = FString::Printf(
         TEXT("{\"components\":%d,\"bounds_min_km\":[%.2f,%.2f,%.2f],\"bounds_max_km\":[%.2f,%.2f,%.2f],\"peak_local_km\":[%.2f,%.2f,%.2f],\"eye_km\":[%.2f,%.2f,%.2f],\"hidden_level_actors\":%d,\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"lit_material\":%s,")
-        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"rhi\":\"%s\"}"),
+        TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"sun_elevation_deg\":%.1f,\"rhi\":\"%s\"}"),
         Components, Bounds.Min.X / 1e5, Bounds.Min.Y / 1e5, Bounds.Min.Z / 1e5, Bounds.Max.X / 1e5, Bounds.Max.Y / 1e5, Bounds.Max.Z / 1e5,
         PeakLocal.X / 1e5, PeakLocal.Y / 1e5, PeakLocal.Z / 1e5, Eye.X / 1e5, Eye.Y / 1e5, Eye.Z / 1e5, Hidden.Num(),
         Level, Tiles * Tiles, Vertices, PeakM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
         VertexColor ? TEXT("true") : TEXT("false"), GRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
-        *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")),
+        *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")), SunElevation,
         GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"));
     FFileHelper::SaveStringToFile(Json, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("PlanetLitTerrainSpike.json")));
     UE_LOG(LogPlanetLitSpike, Display, TEXT("LitTerrainSpike: %s"), *Json);
