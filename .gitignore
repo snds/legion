@@ -19,3 +19,6 @@ public/reference/
 # Local accept-harness captures (PNG dumps, not source)
 /refs/
 .tmp-*/
+
+# Large reference media kept on disk only (see reference/legion-reference/SOURCES.md)
+/reference-local/
