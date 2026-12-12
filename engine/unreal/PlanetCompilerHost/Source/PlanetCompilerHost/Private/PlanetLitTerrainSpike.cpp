@@ -181,6 +181,8 @@ void RunSpike(const TArray<FString>& Args)
     //   noatmosun   the sun is not the atmosphere's sun light
     //   nosky / noskylight / nocloud   leave out the Sky Atmosphere, sky light or clouds
 //   sunyaw=<deg>  sun travel direction relative to the view (default 150)
+//   shadowmap  the sun uses shadow maps instead of ray-traced shadows
+//   eyedrop=<m>  lower the eye by this much
     TSet<FString> Opt;
     for (int32 I = 6; I < Args.Num(); ++I) Opt.Add(Args[I].ToLower());
     const bool bLevelSun = Opt.Contains(TEXT("levelsun"));
@@ -322,7 +324,9 @@ void RunSpike(const TArray<FString>& Args)
         Sun->SetAtmosphereSunLight(!Opt.Contains(TEXT("noatmosun")));
         Sun->SetAtmosphereSunLightIndex(0);
         Sun->SetCastShadows(true);
-        Sun->CastRaytracedShadow = ECastRayTracedShadow::Enabled;   // Ray-traced sun shadows, not the project default.
+        // Ray-traced sun shadows. The per-light setting beats r.RayTracing.Shadows, so the A/B
+        // against shadow maps needs option "shadowmap" (the cvar alone changes nothing).
+        Sun->CastRaytracedShadow = Opt.Contains(TEXT("shadowmap")) ? ECastRayTracedShadow::Disabled : ECastRayTracedShadow::Enabled;
         Sun->SetDynamicShadowDistanceMovableLight(4.0e6f);         // 40 km for cascaded maps (virtual shadow maps ignore it).
         Sun->SetDynamicShadowCascades(4);
         Sun->MarkRenderStateDirty();
@@ -361,7 +365,12 @@ void RunSpike(const TArray<FString>& Args)
 
     // Camera: 6 km south-west of the peak, 150 m above its summit, looking across the range
     // towards it (the patch's highest point, so the eye clears all nearby ground).
-    const FVector3d Eye = PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0);
+    // Option eyedrop=<m> lowers the eye below that (cast shadows hide behind ridges seen
+    // from above the summit); the eye can end up inside a hill, so check the view.
+    double EyeDropM = 0.0;
+    for (const FString& O : Opt)
+        if (O.StartsWith(TEXT("eyedrop="))) EyeDropM = FCString::Atod(*O.Mid(8));
+    const FVector3d Eye = PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0 - EyeDropM * 100.0);
     // A directional light's yaw is the way its light travels, so shadows fall that way. Default
     // 150: the sun stands ahead of the camera, 30 degrees right of the view, and shadows run
     // back towards the eye inside the frame. The first runs used 120: shadows were drawn but
