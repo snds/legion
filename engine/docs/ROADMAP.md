@@ -148,13 +148,13 @@ Exit gate: a saved recipe rebuilds the same world within declared tolerances; ev
 
 ## 3. Generate geological histories
 
-Status: Planned · Milestone B
+Status: In progress · Milestone B · World Engine W0 spike (`planet/tectonics.hpp`, 2026-12-12)
 
-- [ ] Generate varied initial continental fragments, oceanic material and plate configurations from a seed.
+- [x] Generate varied initial continental fragments, oceanic material and plate configurations from a seed.
 - [ ] Expand spherical transport beyond demonstration meshes.
 - [ ] Preserve crust identity, formation age, thickness, composition assumptions and deformation history.
 - [ ] Handle opening, convergence, shear, subduction, thickening and extension consistently.
-- [ ] Implement explicit plate splitting, merging, breakup and boundary-change rules.
+- [x] Implement explicit plate splitting, merging, breakup and boundary-change rules.
 - [ ] Resolve gaps and overlaps without silently inventing or discarding material.
 - [ ] Track exchanges with external reservoirs in inspectable ledgers.
 - [ ] Record why each major ridge, trench, collision belt or basin exists.
@@ -294,6 +294,8 @@ Exit gate: a reproducible release candidate with stated capabilities and support
 ## Update policy and change log
 
 Owner: the active PlanetCompiler workstream. Update this source after each meaningful implementation or review checkpoint, and whenever scope, acceptance or blockers change. Record the date, affected step, evidence and next action. Mark work complete only within the evidence's scope; record human acceptance separately. Rebuild the review page with scripts/build-roadmap.py. Keep the same source and page paths so bookmarks remain useful. Updates happen as part of project work, not through a background monitor.
+
+2026-12-12 — World Engine W0 spike (Claude, cloud session): `planet/tectonics.hpp` runs a global kinematic plate history on a 40,000-cell spherical Fibonacci grid. Plates rotate about Euler poles and are resampled each step (Cortial et al. 2019). Overlaps subduct the denser crust, continent-continent overlaps raise ranges and stall convergence, gaps make age-0 ridge crust, ocean depth follows Parsons & Sclater (1977), and slab pull drives reorganisations. Rifting, suturing and arc accretion run throughout. 1,000 Myr at 5 Myr steps takes 5.5 to 8 s single-threaded; `tectonics-api` passes (bucket nearest equals brute force, determinism, young crust at ridges, ranges above 1 km, Parsons-Sclater depth); all 26 suites pass. Two step-3 items marked tested. Known gaps: some oceanic crust survives 1,100 Myr without subducting, collision shortening loses continental area that accretion only partly restores, and outlines carry 110 km resampling stair-steps. No material ledger yet. Next: an ocean-age limit through subduction initiation, then baking to cube-face masters.
 
 2026-09-28 — Opt-in automatic capacity recovery preserves request identity, retries once from the new compact version and lets newer waiting demand win. Failed recovery does not spin or repeat on the same source version; 26 planted errors, explicit regression and 53 globe checks pass. Next: efficient current-camera bounds before live movement.
 

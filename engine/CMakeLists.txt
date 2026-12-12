@@ -8,7 +8,8 @@ include(CTest)
 
 add_library(planet_core STATIC core/src/core.cpp core/src/history.cpp core/src/global.cpp core/src/catchment.cpp core/src/terrain.cpp core/src/terrain_view.cpp core/src/scale_globe.cpp core/src/scale_transition.cpp core/src/scale_morph.cpp core/src/scale_morph_upload.cpp
   core/src/scale_morph_color.cpp
-  core/src/scale_morph_snapshot.cpp core/src/scale_morph_retirement.cpp core/src/scale_morph_upload_plan.cpp core/src/scale_morph_step.cpp core/src/scale_morph_requests.cpp core/src/scale_morph_start.cpp core/src/scale_morph_compact.cpp core/src/scale_morph_step_field.cpp core/src/scale_morph_continuity_field.cpp)
+  core/src/scale_morph_snapshot.cpp core/src/scale_morph_retirement.cpp core/src/scale_morph_upload_plan.cpp core/src/scale_morph_step.cpp core/src/scale_morph_requests.cpp core/src/scale_morph_start.cpp core/src/scale_morph_compact.cpp core/src/scale_morph_step_field.cpp core/src/scale_morph_continuity_field.cpp
+  core/src/tectonics.cpp)
 target_include_directories(planet_core SYSTEM PRIVATE third_party/boost-1.88.0/include)
 set_source_files_properties(core/src/scale_morph.cpp PROPERTIES COMPILE_DEFINITIONS BOOST_MP_STANDALONE)
 set_source_files_properties(core/src/terrain_view.cpp PROPERTIES COMPILE_OPTIONS
@@ -26,7 +27,11 @@ add_executable(planet-core core/tools/main.cpp)
 target_link_libraries(planet-core PRIVATE planet::core)
 set_target_properties(planet-core PROPERTIES CXX_EXTENSIONS OFF)
 
-foreach(target IN ITEMS planet_core planet-core)
+add_executable(planet-tectonics core/tools/tectonics_main.cpp)
+target_link_libraries(planet-tectonics PRIVATE planet::core)
+set_target_properties(planet-tectonics PROPERTIES CXX_EXTENSIONS OFF)
+
+foreach(target IN ITEMS planet_core planet-core planet-tectonics)
   target_compile_options(${target} PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
     $<$<CXX_COMPILER_ID:MSVC>:/W4>)
@@ -77,6 +82,10 @@ if(BUILD_TESTING)
   target_link_libraries(planet-history-tests PRIVATE planet::core)
   set_target_properties(planet-history-tests PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME history-api COMMAND planet-history-tests)
+  add_executable(planet-tectonics-tests tests/tectonics_tests.cpp)
+  target_link_libraries(planet-tectonics-tests PRIVATE planet::core)
+  set_target_properties(planet-tectonics-tests PROPERTIES CXX_EXTENSIONS OFF)
+  add_test(NAME tectonics-api COMMAND planet-tectonics-tests)
   add_executable(planet-global-tests tests/global_tests.cpp)
   target_link_libraries(planet-global-tests PRIVATE planet::core)
   set_target_properties(planet-global-tests PROPERTIES CXX_EXTENSIONS OFF)
