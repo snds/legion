@@ -15,7 +15,11 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "unreal/PlanetCompilerHost/PlanetCompilerHost.uproject"
-EXPECTED_XCODE = "26.1.1"
+# Xcode versions verified with UE 5.8 for this host. 26.1.1 is the original setup; 27.2 was
+# verified on Voyager-2 on 2026-12-12 (host build, Metal shaders, PlanetCompiler.DetailGpuCheck).
+# Xcode 26 and later ship the Metal compiler separately: xcodebuild -downloadComponent MetalToolchain.
+VERIFIED_XCODE = ("26.1.1", "27.2")
+EXPECTED_XCODE = VERIFIED_XCODE[0]
 MCP_PORT = 8765
 PLUGINS = (
     "Experimental/ModelContextProtocol/ModelContextProtocol.uplugin",
@@ -75,10 +79,10 @@ def resolve_xcode() -> tuple[Path | None, str]:
         env["DEVELOPER_DIR"] = str(directory)
         ok, output = run([str(binary), "-version"], env)
         match = re.search(r"^Xcode (\S+)", output, flags=re.MULTILINE)
-        if ok and match and match.group(1) == EXPECTED_XCODE:
+        if ok and match and match.group(1) in VERIFIED_XCODE:
             return directory, output.replace("\n", "; ")
         failures.append(f"{directory}: {output or 'could not read Xcode version'}")
-    guidance = (f"Full Xcode {EXPECTED_XCODE} is required. Install it in /Applications, or set "
+    guidance = (f"Full Xcode {' or '.join(VERIFIED_XCODE)} is required. Install it in /Applications, or set "
                 "PLANET_XCODE_APP to its .app path. This does not change global xcode-select.")
     return None, guidance + (" " + " | ".join(failures) if failures else "")
 
@@ -135,7 +139,8 @@ def inspect_environment(include_core: bool = True) -> dict:
         ok, output = run([str(directory / "usr/bin/xcodebuild"), "-checkFirstLaunchStatus"], selected_env)
         add("xcode_first_launch", ok, output or ("First-launch requirements complete" if ok else "Open Xcode to complete first launch"))
     else:
-        add("metal", False, "Cannot verify Metal until full Xcode 26.1.1 is available. The Metal Toolchain component is required.")
+        add("metal", False, f"Cannot verify Metal until full Xcode {' or '.join(VERIFIED_XCODE)} is available. "
+            "The Metal Toolchain component is required (xcodebuild -downloadComponent MetalToolchain).")
     add("host_project", PROJECT.is_file(), str(PROJECT))
     return {"ok": all(check["ok"] for check in checks), "checks": checks,
             "project_root": str(ROOT), "ue_root": str(ue_root),
