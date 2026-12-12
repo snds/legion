@@ -10,11 +10,76 @@
 #include <stdexcept>
 #include <thread>
 
+#include <zlib.h>
+
 namespace planet::world {
 namespace {
 constexpr double pi = std::numbers::pi;
 constexpr double quarter = pi / 4.0;
-constexpr char magic[8] = {'L', 'W', 'M', 'S', 'T', 'R', '0', '1'};
+constexpr char magic_v1[8] = {'L', 'W', 'M', 'S', 'T', 'R', '0', '1'};
+constexpr char magic_v2[8] = {'L', 'W', 'M', 'S', 'T', 'R', '0', '2'};
+
+// Storage step of each float layer, in the order they are written. The bake snaps every
+// value to its step, so the compressed file holds exactly what the bake produced.
+struct LayerSpec { std::vector<float> Master::*field; double step; };
+const std::array<LayerSpec, 9> layer_specs{{
+    {&Master::bedrock_m, 1.0}, {&Master::edit_m, 0.1}, {&Master::cover_m, 0.5}, {&Master::ice_m, 0.1},
+    {&Master::liquid_level_m, 0.1}, {&Master::wet, 1.0 / 255.0}, {&Master::crust_age_myr, 1.0},
+    {&Master::continental, 1.0 / 255.0}, {&Master::orogeny_m, 10.0}}};
+
+std::int64_t quantize(float v, double step) { return static_cast<std::int64_t>(std::llround(static_cast<double>(v) / step)); }
+
+// Lossless codec for one quantised layer: per face, predict each vertex from its left, upper
+// and upper-left neighbours (the gradient predictor), zigzag the residual, split it into byte
+// planes, then deflate. Smooth fields leave tiny residuals, which compress very well.
+std::vector<unsigned char> encode_layer(const std::vector<std::int64_t>& q, unsigned res) {
+  const std::size_t side = res + 1, fv = side * side, n = q.size();
+  std::vector<std::uint32_t> z(n);
+  for (std::size_t f = 0; f * fv < n; ++f)
+    for (std::size_t j = 0; j < side; ++j)
+      for (std::size_t i = 0; i < side; ++i) {
+        const std::size_t k = f * fv + j * side + i;
+        std::int64_t pred = 0;
+        if (i > 0 && j > 0) pred = q[k - 1] + q[k - side] - q[k - side - 1];
+        else if (i > 0) pred = q[k - 1];
+        else if (j > 0) pred = q[k - side];
+        const std::int64_t r = q[k] - pred;
+        if (r > INT32_MAX || r < INT32_MIN) throw std::runtime_error("world master layer out of range");
+        z[k] = static_cast<std::uint32_t>((r << 1) ^ (r >> 63));
+      }
+  std::vector<unsigned char> planes(4 * n);
+  for (std::size_t k = 0; k < n; ++k)
+    for (int b = 0; b < 4; ++b) planes[b * n + k] = static_cast<unsigned char>(z[k] >> (8 * b));
+  uLongf len = compressBound(static_cast<uLong>(planes.size()));
+  std::vector<unsigned char> out(len);
+  if (compress2(out.data(), &len, planes.data(), static_cast<uLong>(planes.size()), 9) != Z_OK)
+    throw std::runtime_error("world master compression failed");
+  out.resize(len);
+  return out;
+}
+
+std::vector<std::int64_t> decode_layer(const std::vector<unsigned char>& packed, unsigned res, std::size_t n) {
+  std::vector<unsigned char> planes(4 * n);
+  uLongf len = static_cast<uLongf>(planes.size());
+  if (uncompress(planes.data(), &len, packed.data(), static_cast<uLong>(packed.size())) != Z_OK || len != planes.size())
+    throw std::runtime_error("corrupt world master layer");
+  const std::size_t side = res + 1, fv = side * side;
+  std::vector<std::int64_t> q(n);
+  for (std::size_t f = 0; f * fv < n; ++f)
+    for (std::size_t j = 0; j < side; ++j)
+      for (std::size_t i = 0; i < side; ++i) {
+        const std::size_t k = f * fv + j * side + i;
+        std::uint32_t zz = 0;
+        for (int b = 0; b < 4; ++b) zz |= static_cast<std::uint32_t>(planes[b * n + k]) << (8 * b);
+        const std::int64_t r = static_cast<std::int64_t>(zz >> 1) ^ -static_cast<std::int64_t>(zz & 1);
+        std::int64_t pred = 0;
+        if (i > 0 && j > 0) pred = q[k - 1] + q[k - side] - q[k - side - 1];
+        else if (i > 0) pred = q[k - 1];
+        else if (j > 0) pred = q[k - side];
+        q[k] = pred + r;
+      }
+  return q;
+}
 
 double warp(std::int64_t c) {
   // Exact on shared edges: +/-Q maps to exactly +/-1 on every face.
@@ -354,7 +419,7 @@ Master bake_master(const tectonics::World& world, const tectonics::Grid& grid, c
       frontier.swap(next);
     }
     for (std::uint32_t i = 0; i < n; ++i)
-      if (hops[i] < 0) level[i] = surface[i];
+      if (hops[i] < 0) level[i] = m.sea_level_m;  // No water can show here (wet is 0); a constant compresses to nothing.
   }
 
   // 4. Scatter node values back to the per-face layers.
@@ -374,6 +439,7 @@ Master bake_master(const tectonics::World& world, const tectonics::Grid& grid, c
     m.liquid_kind[v] = kind[i];
     m.cover_kind[v] = cover[i] > 0.5 ? static_cast<std::uint8_t>(CoverKind::sediment) : static_cast<std::uint8_t>(CoverKind::bare);
   }
+  quantize_layers(m);
   return m;
 }
 
@@ -419,19 +485,37 @@ LayerSample sample_master(const Master& m, const Vec3& unit, Filter filter) {
   return s;
 }
 
+void quantize_layers(Master& m) {
+  for (const auto& spec : layer_specs)
+    for (auto& v : m.*spec.field) v = static_cast<float>(static_cast<double>(quantize(v, spec.step)) * spec.step);
+}
+
 void write_master(const Master& m, const std::filesystem::path& path) {
   std::ofstream out(path, std::ios::binary);
   if (!out) throw std::runtime_error("cannot write " + path.string());
-  out.write(magic, sizeof magic);
+  out.write(magic_v2, sizeof magic_v2);
   put(out, static_cast<std::uint32_t>(m.res));
   put(out, m.radius_m);
   put(out, m.sea_level_m);
   put(out, static_cast<std::uint32_t>(m.base_octaves));
   put(out, m.seed);
-  for (const auto* v : {&m.bedrock_m, &m.edit_m, &m.cover_m, &m.ice_m, &m.liquid_level_m, &m.wet, &m.crust_age_myr, &m.continental, &m.orogeny_m})
-    put_vec(out, *v);
-  put_vec(out, m.liquid_kind);
-  put_vec(out, m.cover_kind);
+  const std::size_t total = 6 * m.face_vertices();
+  auto put_packed = [&](const std::vector<unsigned char>& bytes) {
+    put(out, static_cast<std::uint64_t>(bytes.size()));
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  };
+  for (const auto& spec : layer_specs) {
+    const auto& layer = m.*spec.field;
+    if (layer.size() != total) throw std::runtime_error("world master layer has the wrong size");
+    std::vector<std::int64_t> q(total);
+    for (std::size_t k = 0; k < total; ++k) q[k] = quantize(layer[k], spec.step);
+    put(out, spec.step);
+    put_packed(encode_layer(q, m.res));
+  }
+  for (const auto* kinds : {&m.liquid_kind, &m.cover_kind}) {
+    std::vector<std::int64_t> q(kinds->begin(), kinds->end());
+    put_packed(encode_layer(q, m.res));
+  }
 }
 
 Master read_master(const std::filesystem::path& path) {
@@ -439,7 +523,8 @@ Master read_master(const std::filesystem::path& path) {
   if (!in) throw std::runtime_error("cannot read " + path.string());
   char head[8];
   in.read(head, sizeof head);
-  if (!in || std::memcmp(head, magic, sizeof magic) != 0) throw std::runtime_error("not a world master file");
+  const bool v1 = in && std::memcmp(head, magic_v1, sizeof head) == 0, v2 = in && std::memcmp(head, magic_v2, sizeof head) == 0;
+  if (!v1 && !v2) throw std::runtime_error("not a world master file");
   Master m;
   std::uint32_t res = 0, octaves = 0;
   get(in, res);
@@ -451,10 +536,35 @@ Master read_master(const std::filesystem::path& path) {
   m.base_octaves = octaves;
   get(in, m.seed);
   const std::size_t total = 6 * m.face_vertices();
-  for (auto* v : {&m.bedrock_m, &m.edit_m, &m.cover_m, &m.ice_m, &m.liquid_level_m, &m.wet, &m.crust_age_myr, &m.continental, &m.orogeny_m})
-    get_vec(in, *v, total);
-  get_vec(in, m.liquid_kind, total);
-  get_vec(in, m.cover_kind, total);
+  if (v1) {  // Uncompressed float32 layers, from the first W1 build.
+    for (const auto& spec : layer_specs) get_vec(in, m.*spec.field, total);
+    get_vec(in, m.liquid_kind, total);
+    get_vec(in, m.cover_kind, total);
+    return m;
+  }
+  auto get_packed = [&] {
+    std::uint64_t len = 0;
+    get(in, len);
+    if (len > (std::uint64_t{1} << 32)) throw std::runtime_error("corrupt world master layer");
+    std::vector<unsigned char> bytes(len);
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(len));
+    if (!in) throw std::runtime_error("truncated world master");
+    return decode_layer(bytes, m.res, total);
+  };
+  for (const auto& spec : layer_specs) {
+    double step = 0.0;
+    get(in, step);
+    if (!(step > 0.0)) throw std::runtime_error("corrupt world master layer step");
+    const auto q = get_packed();
+    auto& layer = m.*spec.field;
+    layer.resize(total);
+    for (std::size_t k = 0; k < total; ++k) layer[k] = static_cast<float>(static_cast<double>(q[k]) * step);
+  }
+  for (auto* kinds : {&m.liquid_kind, &m.cover_kind}) {
+    const auto q = get_packed();
+    kinds->resize(total);
+    for (std::size_t k = 0; k < total; ++k) (*kinds)[k] = static_cast<std::uint8_t>(q[k]);
+  }
   return m;
 }
 

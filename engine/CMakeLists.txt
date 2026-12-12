@@ -19,7 +19,8 @@ target_include_directories(planet_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/core/include>)
 target_compile_features(planet_core PUBLIC cxx_std_20)
 find_package(Threads REQUIRED)
-target_link_libraries(planet_core PUBLIC Threads::Threads)
+find_package(ZLIB REQUIRED)
+target_link_libraries(planet_core PUBLIC Threads::Threads PRIVATE ZLIB::ZLIB)
 target_compile_definitions(planet_core PRIVATE PLANET_CORE_VERSION="${PROJECT_VERSION}")
 set_target_properties(planet_core PROPERTIES
   CXX_EXTENSIONS OFF
