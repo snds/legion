@@ -21,6 +21,10 @@ The `PlanetCompilerHostEditor` target is the supported development target. The m
 
 The phase-five host links `build/core-release/libplanet_core.a` for cheap selection and evaluation against an immutable view catalog. Its private worker still invokes the fixed repository executable `build/core-release/planet-core` for complete compilation; algorithms and deterministic tests remain in [the portable core](../../core/README.md). The build script rebuilds the Release library and CLI before Unreal. `PLANET_CORE_ROOT` is a build-only override for an isolated core worktree; it does not provide an MCP executable override. Process launch, pipe reads, source/catalog preparation, complete result validation and geometry preparation occur outside the game thread. The adapter exposes no executable, shell command or output-path override through MCP.
 
+## World Engine detail shader
+
+The `PlanetCompilerShaders` runtime module loads at `PostConfigInit`, maps `/PlanetCore` to `engine/core/shaders`, and declares `FDetailTileCS` (`/PlanetCore/DetailTile.usf`). `PlanetDetailGpu::RunTiles` uploads packed tile frames and per-vertex inputs through RDG, dispatches 8 × 8 groups per tile, and reads the heights back. The console command `PlanetCompiler.DetailGpuCheck` bakes the core's detail fixture, runs it on the editor's GPU, checks it against the double reference (strict: the C++ float mirror to 0.1 mm from level 16; loose: reference limits only, for compilers that contract float maths), times a 4,096-tile batch, and writes `Saved/PlanetDetailGpuCheck.json`. It changes no planet.
+
 ## Compiler tool contract
 
 The registered toolset is `PlanetCompilerHost.PlanetCompilerTools`. Tool argument names follow the MCP schema:

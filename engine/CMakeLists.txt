@@ -9,7 +9,7 @@ include(CTest)
 add_library(planet_core STATIC core/src/core.cpp core/src/history.cpp core/src/global.cpp core/src/catchment.cpp core/src/terrain.cpp core/src/terrain_view.cpp core/src/scale_globe.cpp core/src/scale_transition.cpp core/src/scale_morph.cpp core/src/scale_morph_upload.cpp
   core/src/scale_morph_color.cpp
   core/src/scale_morph_snapshot.cpp core/src/scale_morph_retirement.cpp core/src/scale_morph_upload_plan.cpp core/src/scale_morph_step.cpp core/src/scale_morph_requests.cpp core/src/scale_morph_start.cpp core/src/scale_morph_compact.cpp core/src/scale_morph_step_field.cpp core/src/scale_morph_continuity_field.cpp
-  core/src/tectonics.cpp core/src/world_master.cpp core/src/detail_shape.cpp)
+  core/src/tectonics.cpp core/src/world_master.cpp core/src/detail_shape.cpp core/src/detail_fixture.cpp)
 target_include_directories(planet_core SYSTEM PRIVATE third_party/boost-1.88.0/include)
 set_source_files_properties(core/src/scale_morph.cpp PROPERTIES COMPILE_DEFINITIONS BOOST_MP_STANDALONE)
 set_source_files_properties(core/src/terrain_view.cpp PROPERTIES COMPILE_OPTIONS
@@ -38,7 +38,11 @@ add_executable(planet-world core/tools/world_main.cpp)
 target_link_libraries(planet-world PRIVATE planet::core)
 set_target_properties(planet-world PROPERTIES CXX_EXTENSIONS OFF)
 
-foreach(target IN ITEMS planet_core planet-core planet-tectonics planet-world)
+add_executable(planet-detail-fixture core/tools/detail_fixture_main.cpp)
+target_link_libraries(planet-detail-fixture PRIVATE planet::core)
+set_target_properties(planet-detail-fixture PROPERTIES CXX_EXTENSIONS OFF)
+
+foreach(target IN ITEMS planet_core planet-core planet-tectonics planet-world planet-detail-fixture)
   target_compile_options(${target} PRIVATE
     $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall;-Wextra;-Wpedantic>
     $<$<CXX_COMPILER_ID:MSVC>:/W4>)
@@ -97,6 +101,17 @@ if(BUILD_TESTING)
   target_link_libraries(planet-world-tests PRIVATE planet::core)
   set_target_properties(planet-world-tests PROPERTIES CXX_EXTENSIONS OFF)
   add_test(NAME world-master-api COMMAND planet-world-tests)
+  # The C++ float mirror against the double reference on the shader fixture.
+  add_test(NAME detail-fixture COMMAND planet-detail-fixture --out ${CMAKE_CURRENT_BINARY_DIR}/detail-fixture.bin)
+  # The HLSL detail shader on a real shader stack (glslang -> SPIR-V -> Vulkan). Opt in with
+  # -DPLANET_SHADER_CHECK_PYTHON=<python with numpy and wgpu>; needs glslangValidator.
+  set(PLANET_SHADER_CHECK_PYTHON "" CACHE FILEPATH "Python with numpy and wgpu for the detail shader check")
+  find_program(PLANET_GLSLANG glslangValidator)
+  if(PLANET_SHADER_CHECK_PYTHON AND PLANET_GLSLANG)
+    add_test(NAME detail-shader COMMAND ${PLANET_SHADER_CHECK_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-detail-shader.py
+             ${CMAKE_CURRENT_BINARY_DIR}/detail-fixture.bin)
+    set_tests_properties(detail-shader PROPERTIES DEPENDS detail-fixture)
+  endif()
   add_executable(planet-global-tests tests/global_tests.cpp)
   target_link_libraries(planet-global-tests PRIVATE planet::core)
   set_target_properties(planet-global-tests PROPERTIES CXX_EXTENSIONS OFF)

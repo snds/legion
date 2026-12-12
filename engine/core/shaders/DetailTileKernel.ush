@@ -1,0 +1,24 @@
+// World Engine detail tile kernel: one thread per tile vertex, (DETAIL_TILE_QUADS + 1)^2
+// vertices per tile, any number of tiles per dispatch. Include after DetailShape.ush.
+// Inputs: per-vertex input offsets from the tile centre (land fraction, land relief, sea
+// relief, edit), sampled from the master. Output: height above the tile's HRef, in metres.
+#pragma once
+
+StructuredBuffer<FDetailTile> DetailTiles;
+StructuredBuffer<float4> DetailInputs;
+RWStructuredBuffer<float> DetailHeights;
+uint DetailTileCount;
+
+#define DETAIL_TILE_VERTS (DETAIL_TILE_QUADS + 1)
+#define DETAIL_GROUP 8
+
+[numthreads(DETAIL_GROUP, DETAIL_GROUP, 1)]
+void DetailTileCS(uint3 Id : SV_DispatchThreadID)
+{
+	if (Id.x >= DETAIL_TILE_VERTS || Id.y >= DETAIL_TILE_VERTS || Id.z >= DetailTileCount) return;
+	FDetailTile Tile = DetailTiles[Id.z];
+	uint V = (Id.z * DETAIL_TILE_VERTS + Id.y) * DETAIL_TILE_VERTS + Id.x;
+	float2 D = DetailVertexOffset(Tile, Id.x, Id.y);
+	float3 Unit = DetailFaceDirection(Tile.Face, Tile.S0 + D.x, Tile.T0 + D.y);
+	DetailHeights[V] = DetailShapeHeight(Tile, DetailInputs[V], Unit, D.x, D.y);
+}

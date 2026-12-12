@@ -72,10 +72,30 @@ struct TileFrame {
 };
 // Unit direction at equal-angle face coordinates (s, t in [-1, 1]).
 [[nodiscard]] Vec3d face_direction(int face, double s, double t);
+// The same in float, as the shader computes it (DetailFaceDirection).
+[[nodiscard]] Vec3f face_direction_f(int face, float s, float t);
 
 // `centre` is the detail inputs at the tile centre (Detail::inputs).
 [[nodiscard]] TileFrame tile_frame(int face, int level, double s0, double t0, unsigned octaves, const ShapeParams& params,
                                    const ShapeInputs& centre = {});
+
+// The tile frame as the shader reads it: 4-byte scalars only (no float3, whose alignment
+// differs between DXC, SPIR-V and Metal layouts), in the order of FDetailTile in
+// core/shaders/DetailShape.ush (one StructuredBuffer element per tile). Keep both in step.
+struct GpuTileFrame {
+  std::uint32_t level, taylor_octaves, octaves, seed;
+  float base_freq, coast_amp, c_ref, c_s, c_t, c_ss, c_st, c_tt;
+  float land_m_ref, sea_m_ref, off_land, off_sea;
+  float js[3], jt[3], hss[3], hst[3], htt[3];
+  float warp_s[3], warp_t[3], warp_ss[3], warp_st[3], warp_tt[3];
+  std::int32_t face;
+  float s0, t0, size;  // Tile centre and edge length in face coordinates, rounded to float.
+  float h_ref, pad0, pad1, pad2;
+  std::int32_t cell[3][max_shape_octaves][3];
+  float frac[3][max_shape_octaves][3];
+};
+static_assert(sizeof(GpuTileFrame) == 4 * (54 + 2 * 3 * max_shape_octaves * 3), "GpuTileFrame must stay tightly packed");
+[[nodiscard]] GpuTileFrame pack_gpu_frame(const TileFrame& frame, unsigned octaves, const ShapeParams& params);
 
 // Float32 mirror of shape_height. `in` holds the vertex's inputs minus the tile-centre
 // inputs given to tile_frame; the result is the height above frame.h_ref. `unit` is the

@@ -27,6 +27,6 @@ public class PlanetCompilerHost : ModuleRules
         }
         // The core's world master codec deflates its layers; link Unreal's bundled zlib.
         AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
-        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "ToolsetRegistry", "UnrealEd", "ProceduralMeshComponent", "PhysicsCore", "Chaos", "Slate", "SlateCore", "RenderCore", "RHI" });
+        PrivateDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "ToolsetRegistry", "UnrealEd", "ProceduralMeshComponent", "PhysicsCore", "Chaos", "Slate", "SlateCore", "RenderCore", "RHI", "PlanetCompilerShaders" });
     }
 }

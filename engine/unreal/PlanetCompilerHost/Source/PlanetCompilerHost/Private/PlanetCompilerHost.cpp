@@ -20,6 +20,9 @@ void ReportHostStatus()
 IConsoleObject* HostStatusCommand=nullptr;
 }
 
+void RegisterPlanetDetailGpuCheck();
+void UnregisterPlanetDetailGpuCheck();
+
 void FPlanetCompilerHostModule::StartupModule()
 {
     HostStatusCommand=IConsoleManager::Get().RegisterConsoleCommand(
@@ -32,10 +35,12 @@ void FPlanetCompilerHostModule::StartupModule()
     UToolsetRegistry::RegisterToolsetClass(UPlanetTerrainTools::StaticClass());
     ReportHostStatus();
     UToolsetRegistry::RegisterToolsetClass(UPlanetScaleTools::StaticClass());
+    RegisterPlanetDetailGpuCheck();
 }
 
 void FPlanetCompilerHostModule::ShutdownModule()
 {
+    UnregisterPlanetDetailGpuCheck();
     if(HostStatusCommand){IConsoleManager::Get().UnregisterConsoleObject(HostStatusCommand);HostStatusCommand=nullptr;}
     UPlanetScaleTools::Shutdown();
     UToolsetRegistry::UnregisterToolsetClass(UPlanetScaleTools::StaticClass());
