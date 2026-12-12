@@ -57,12 +57,19 @@ int main(int argc, char** argv) {
         for (auto& c : q) c *= scale;
       }
     const auto s = simulate_stream(path, p);
+    if (kind == PathKind::teleport) {
+      // The same jump announced two seconds ahead (a warp or map travel the game knows about).
+      const auto a = simulate_stream(path, p, {JumpHint{180, 300, path[300]}});
+      summary << (first ? "" : ",") << "\"teleport_announced\":" << a.json();
+      first = false;
+      std::cout << "teleport_announced: " << a.json() << '\n';
+    }
     std::ofstream csv(out / (std::string(path_name(kind)) + ".csv"));
-    csv << "frame,leaves,needed,generated,prefetched,resident,evicted,max_shortfall,mean_shortfall,full_detail,holes,select_ms,frame_ms\n";
+    csv << "frame,leaves,needed,generated,prefetched,resident,evicted,max_shortfall,mean_shortfall,at_target,holes,select_ms,frame_ms\n";
     for (std::size_t f = 0; f < s.frames.size(); ++f) {
       const auto& x = s.frames[f];
       csv << f << ',' << x.leaves << ',' << x.needed << ',' << x.generated << ',' << x.prefetched << ',' << x.resident << ',' << x.evicted << ','
-          << x.max_shortfall << ',' << x.mean_shortfall << ',' << x.full_detail << ',' << x.holes << ',' << x.select_ms << ',' << x.frame_ms << '\n';
+          << x.max_shortfall << ',' << x.mean_shortfall << ',' << x.at_target << ',' << x.holes << ',' << x.select_ms << ',' << x.frame_ms << '\n';
     }
     summary << (first ? "" : ",") << '"' << path_name(kind) << "\":" << s.json();
     first = false;
