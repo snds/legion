@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <numbers>
 #include <source_location>
@@ -21,6 +22,13 @@ void check(bool condition, std::string_view description,
 }
 
 double dot(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+Vec3 cross(const Vec3& a, const Vec3& b) {
+  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+Vec3 normalize(const Vec3& v) {
+  const double n = std::sqrt(dot(v, v));
+  return {v[0] / n, v[1] / n, v[2] / n};
+}
 
 void validation() {
   check(!validate(Recipe{}), "default recipe is valid");
@@ -148,6 +156,52 @@ void age_depth_relation() {
     if (std::abs(-c.elevation_m - d) > 1e-6) { check(false, "ocean depth follows Parsons & Sclater"); return; }
   }
 }
+
+void surface_sampling() {
+  // The baked surface must be deterministic, keep the continental share, and be continuous:
+  // no stair-steps or cliffs at cell edges when sampled far below the grid spacing.
+  const Recipe r = small();
+  const Grid g(r.cells);
+  const World w = run(r, g);
+  const SurfaceField f = bake_surface(w, g);
+  const SurfaceField f2 = bake_surface(w, g);
+  check(f.land == f2.land && f.land_m == f2.land_m && f.sea_m == f2.sea_m, "surface bake is deterministic");
+
+  std::uint64_t s = 99;
+  auto uni = [&] { s = s * 6364136223846793005ull + 1442695040888963407ull; return double(s >> 11) * 0x1.0p-53; };
+  int land = 0;
+  const int probes = 4000;
+  // Largest jump between neighbouring samples along short walks, at two step sizes. On a
+  // continuous surface the jump shrinks with the step; a stair-step or seam would not.
+  auto worst_jump = [&](const Vec3& p, double step) {
+    const Vec3 t = normalize(cross(p, std::abs(p[2]) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0}));
+    double prev = sample_surface(f, g, p, 5), worst = 0.0;
+    for (int k = 1; k <= 64; ++k) {
+      const double d = step * k;
+      const double v = sample_surface(f, g, normalize(Vec3{p[0] + t[0] * d, p[1] + t[1] * d, p[2] + t[2] * d}), 5);
+      worst = std::max(worst, std::abs(v - prev));
+      prev = v;
+    }
+    return worst;
+  };
+  double coarse = 0.0, fine = 0.0;
+  for (int i = 0; i < probes; ++i) {
+    const double z = 2.0 * uni() - 1.0, a = 2.0 * std::numbers::pi * uni(), rr = std::sqrt(1.0 - z * z);
+    const Vec3 p{rr * std::cos(a), rr * std::sin(a), z};
+    if (sample_surface(f, g, p, 5) > 0.0) ++land;
+    if (i < 400) {
+      coarse = std::max(coarse, worst_jump(p, g.spacing_rad() / 64.0));
+      fine = std::max(fine, worst_jump(p, g.spacing_rad() / 1024.0));
+    }
+  }
+  check(sample_surface(f, g, Vec3{0, 0, 1}, 5) == sample_surface(f2, g, Vec3{0, 0, 1}, 5), "sampling is deterministic");
+  const double share = double(land) / probes;
+  check(std::abs(share - w.stats.continental_fraction) < 0.1, "sampled land share tracks continental crust");
+  check(coarse < 1000.0, "no kilometre cliffs between samples 1/64 of a cell apart");
+  check(fine < coarse / 6.0, "jumps shrink with step size: the surface has no stair-steps or seams");
+  std::cout << "  surface: land share " << share << " vs crust " << w.stats.continental_fraction
+            << ", worst jump " << coarse << " m at 1/64 cell, " << fine << " m at 1/1024 cell\n";
+}
 }  // namespace
 
 int main() {
@@ -157,6 +211,7 @@ int main() {
   determinism();
   plausible_history();
   age_depth_relation();
+  surface_sampling();
   if (failures) std::cerr << failures << " tectonics check(s) failed\n";
   else std::cout << "tectonics: all checks passed\n";
   return failures ? 1 : 0;
