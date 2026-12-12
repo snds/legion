@@ -114,3 +114,7 @@ The tool writes `planet.lwm`, equirectangular layer maps, a blended descent and 
 ```
 
 Paths: `descent` (3,000 km to 2 m), `low_flight` (300 m at 1 km/s), `rapid_turns` (50 m, 360°/s, reversing), `teleport` (unannounced jump to the far side; also run as `teleport_announced`, the same jump with a `JumpHint` two seconds ahead), `ground_walk` (1.8 m at 5 m/s). With a master, paths follow the local ground. `tile-stream-api` checks the quadtree, the horizon bound (a planted flat bound hides an 8 km peak 250 km away), budget, capacity and holes, and that each planted defect (no ring, no look-ahead, starved capacity, nearest-first order) is caught.
+
+## Mountain landform (experiment)
+
+`mountain_height` adds close-range relief where the master records orogeny: a soft-ridged fractal base (24 km down to a few km) plus erosion-style gully octaves that follow the local slope and halve in width down to four vertex spacings. It is an original implementation of the idea behind slope-steered erosion filters; no third-party code is used. `Detail::mountains` (off by default) adds it to `surface_m`, scaled by orogeny and distance inland. CPU only for now: the float mirror and GPU kernels do not carry it yet. `world-master-api` checks zero amplitude, continuity on slopes, level changes under 2 m, and relief (1.5–7 km) and slope (15–35°) ranges at 106 m spacing.

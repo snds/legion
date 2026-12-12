@@ -183,6 +183,7 @@ void RunSpike(const TArray<FString>& Args)
 //   sunyaw=<deg>  sun travel direction relative to the view (default 150)
 //   shadowmap  the sun uses shadow maps instead of ray-traced shadows
 //   eyedrop=<m>  lower the eye by this much
+//   near       eye 80 m above the summit, looking down across the ridges
     TSet<FString> Opt;
     for (int32 I = 6; I < Args.Num(); ++I) Opt.Add(Args[I].ToLower());
     const bool bLevelSun = Opt.Contains(TEXT("levelsun"));
@@ -370,7 +371,12 @@ void RunSpike(const TArray<FString>& Args)
     double EyeDropM = 0.0;
     for (const FString& O : Opt)
         if (O.StartsWith(TEXT("eyedrop="))) EyeDropM = FCString::Atod(*O.Mid(8));
-    const FVector3d Eye = PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0 - EyeDropM * 100.0);
+    // Option "near": 280 m from the summit, 80 m above it, looking 25 degrees down across the
+    // ridges. From the far eye the smooth ranges shade themselves and cast shadows hide behind
+    // ridges; from here they lie across the slopes (sun 15, sunyaw=90 on Voyager-2).
+    const bool bNear = Opt.Contains(TEXT("near"));
+    const FVector3d Eye = bNear ? PeakLocal + FVector3d(-20000.0, -20000.0, 8000.0)
+                                : PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0 - EyeDropM * 100.0);
     // A directional light's yaw is the way its light travels, so shadows fall that way. Default
     // 150: the sun stands ahead of the camera, 30 degrees right of the view, and shadows run
     // back towards the eye inside the frame. The first runs used 120: shadows were drawn but
@@ -401,7 +407,7 @@ void RunSpike(const TArray<FString>& Args)
         if (Client && Client->IsPerspective())
         {
             Client->SetViewLocation(Eye);
-            Client->SetViewRotation((PeakLocal - Eye).Rotation());
+            Client->SetViewRotation(bNear ? FRotator(-25.0, ViewYaw, 0.0) : (PeakLocal - Eye).Rotation());
             Client->Invalidate();
         }
 

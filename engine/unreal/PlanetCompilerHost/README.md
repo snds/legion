@@ -25,6 +25,10 @@ The phase-five host links `build/core-release/libplanet_core.a` for cheap select
 
 The `PlanetCompilerShaders` runtime module loads at `PostConfigInit`, maps `/PlanetCore` to `engine/core/shaders`, and declares `FDetailTileCS` (`/PlanetCore/DetailTile.usf`). `PlanetDetailGpu::RunTiles` uploads packed tile frames and per-vertex inputs through RDG, dispatches 8 × 8 groups per tile, and reads the heights back. The console command `PlanetCompiler.DetailGpuCheck` bakes the core's detail fixture, runs it on the editor's GPU, checks it against the double reference (strict: the C++ float mirror to 0.1 mm from level 16; loose: reference limits only, for compilers that contract float maths), times a 4,096-tile batch, and writes `Saved/PlanetDetailGpuCheck.json`. It changes no planet.
 
+## Lit terrain spike (experiment)
+
+`PlanetCompiler.LitTerrainSpike <master.lwm> [level=11] [tiles=12] [lat lon] [sun elevation=5] [options]` builds a patch of World Engine terrain (lat -999 picks the strongest mountain belt) as ray-traceable dynamic meshes, under Unreal's own Sky Atmosphere, sky light, volumetric clouds and a sun with the Sun's 0.53° disc and ray-traced shadows. It hides the open level's own sky, sun, fog and landscape while it runs and writes `Saved/PlanetLitTerrainSpike.json`. Nothing is saved to the level. Options: `near` (eye just above the summit), `sunyaw=<deg>` (direction the sunlight travels, relative to the view; default 150), `shadowmap` (shadow maps instead of ray tracing: the light's own setting overrides `r.RayTracing.Shadows`), `probe` (3 km pillar), `eyedrop=<m>`, and `levelsun`, `plainspawn`, `noatmosun`, `nosky`, `noskylight`, `nocloud` for bisection. The terrain uses the experimental mountain landform (`Detail::mountains`, CPU only). Set `r.RayTracing.NonBlockingPipelineCreation 0` before comparing, or the editor may draw the non-ray-traced fallback while its ray-tracing shaders compile.
+
 ## Compiler tool contract
 
 The registered toolset is `PlanetCompilerHost.PlanetCompilerTools`. Tool argument names follow the MCP schema:
