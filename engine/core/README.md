@@ -53,3 +53,25 @@ Error measurement intersects emitted triangles with source triangles and evaluat
 `query_terrain_source` returns the original surface. `query_terrain_surface` returns the emitted triangle/leaf, source-node IDs, barycentric weights, face normal and both source-reference height and approximation error. Shared edges choose the lowest canonical triangle index; outside/nonfinite queries reject without clamping. Public mesh structs are mutable, so serialization and emitted queries reconstruct and validate them before use. This makes the portable query a defensive reference interface, not a low-latency native query cache. The native host separately queries its validated uploaded buffers and traces real engine collision.
 
 The hierarchy creates no new physical resolution: 64 quads across 32 kilometres mean 500-metre source spacing. Finest detail restores that source topology. It does not synthesize finer landforms, change water/solid histories or establish a whole-globe terrain surface. The separate native 2-centimetre collision/display gate is not the source approximation budget. Nine portable suites and independent terrain/source-query checks are indexed in [phase-four evidence](../evidence/phase-4/README.md); earlier phase results remain historical.
+
+## World Engine W0: global plate history (spike)
+
+`planet/tectonics.hpp` runs a seeded, kinematic plate-tectonic history on a spherical Fibonacci grid (40,000 cells by default, about 110 km apart on an Earth-sized planet). It follows the resampling approach of Cortial et al., "Procedural Tectonic Planets" (Eurographics 2019).
+
+- Plates rotate about Euler poles. Where plates overlap, the denser crust subducts. Where continents collide, ranges rise and convergence stalls. Where plates separate, new crust of age 0 forms.
+- Ocean depth follows Parsons & Sclater (1977).
+- Large plates rift along noisy weak zones, and long collisions suture plates together.
+- Slab pull (Forsyth & Uyeda 1975) steers plate motion at each reorganisation.
+
+```sh
+./build/core-release/planet-tectonics --seed 1847 --duration-myr 1000 --out build/tectonics --frames 20
+```
+
+The tool writes equirectangular PPM debug globes (`elevation`, `plates` with boundary classes, `age`), elevation frames through time, and `summary.json`. `tectonics-api` checks:
+- bucketed nearest lookup against brute force;
+- determinism;
+- young crust at divergent boundaries;
+- mountain and trench extremes;
+- the age-depth relation.
+
+This is a coarse kinematic history for later baking stages. It is not a force-balanced geodynamic model and has no material ledger yet.
