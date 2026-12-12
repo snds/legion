@@ -165,12 +165,12 @@ Exit gate: seeds produce materially different, causally explainable histories, n
 
 ## 4. Derive the broad planetary surface
 
-Status: Planned · Milestone B
+Status: In progress · Milestone B · World Engine W1 layered master (`planet/world_master.hpp`, 2026-12-12)
 
 - [ ] Derive broad elevation from declared thickness, density, thermal and isostatic assumptions.
 - [ ] Relate ocean-floor depth to formation age and cooling assumptions.
 - [ ] Place trenches, arcs, rifts and mountain belts only where supported by recorded processes.
-- [ ] Determine oceans from a water inventory or explicitly authored sea level.
+- [x] Determine oceans from a water inventory or explicitly authored sea level. W1 uses an authored sea level: the largest connected region below it is the ocean; other closed basins hold lakes sized by catchment (`world-master-api`).
 - [ ] Identify coastlines, shelves, inland basins and major drainage divides.
 - [ ] Preserve meaningful relationships between geology, elevation and materials.
 - [ ] Expose artist controls as recorded constraints or model parameters.
@@ -362,3 +362,5 @@ Open delivery issue: project changes remain uncommitted because the ownership gu
 2026-09-27 — Native interruption preflight retains all 70,837 displayed vertices/colors and four collision witnesses while preparing a reversal in 736 ms. Deliberately rejected preparation preserves the same source. Cancellation, 22 linked core suites, full-playback regression and 53 globe lifecycle checks pass. The candidate is not published yet; initial continuity assessment and staged matching collision are next.
 
 2026-09-27 — Starting-surface continuity passes 23 core suites and the native interruption worker. The controlled reversal has zero measured geometry/color change across 123,792 triangles; a deliberately moved large near-crossing triangle is correctly rejected. Next stage matching collision and assess the current view before replacement publication.
+
+2026-12-12 — World Engine W1 layered master and detail pyramid (Claude, cloud session): `planet/world_master.hpp` bakes a W0 history into separate cube-sphere layers (bedrock, an edit layer for later stages, loose cover, ice, liquid level with a wet mask, crust age, continental fraction, orogeny) and reads and writes them as `legion-world-master.v1`. Shared face edges and corners use one integer lattice key, so every layer and every detail tile agrees exactly across faces. Oceans are the largest region below sea level; a priority flood gives spill levels, and closed basins hold lakes sized by their catchment (1.1% of vertices for seed 1847). Detail tiles at levels 0 to 20 share one addressing scheme. Each level is the analytic surface at that level's octaves plus the edit layer, with telescoping octaves, so coarse shapes never change while zooming. A continuous level blends adjacent levels. Adversarial checks each catch a planted defect first: nearest-texel stair-steps, hard level switches (pop score 0.90 against 0.07 blended over a 3,000 km to 300 m descent), and grid-rebuilt shores. The rendered descent first showed beads along the coast, one per master vertex, from rebuilding shapes on the master grid and from a noisy cover layer; both are fixed. `vqa motion` scored the planted hard-switch descent the same as the blended one, so pops are judged by the engine's own probe score. At 1,024 per face (9.8 km), the bake takes 8.5 s on 4 threads and writes 240 MB of float32 layers, unquantised and uncompressed. Not done: quantisation and compression, GPU tiles, the Unreal host, climate-driven lakes and sand, close-range relief (the landform library), and human visual acceptance. This is a tested experiment, not production.
