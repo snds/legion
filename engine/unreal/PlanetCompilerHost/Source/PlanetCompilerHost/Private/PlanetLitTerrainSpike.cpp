@@ -12,6 +12,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/DirectionalLight.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -48,6 +49,7 @@ namespace
 using planet::tectonics::Vec3;
 IConsoleObject* SpikeCommand = nullptr;
 TWeakObjectPtr<AActor> Owned;
+TWeakObjectPtr<AActor> OwnedSun;  // The sun is its own light actor (a light component added to the spike actor drew no shadows).
 TArray<TWeakObjectPtr<AActor>> Hidden;  // The level's own sky, sun, clouds, fog and ground, hidden while the spike runs.
 TStrongObjectPtr<UMaterial> LitVertexColor;
 
@@ -159,6 +161,7 @@ void RunSpike(const TArray<FString>& Args)
     };
 
     if (Owned.IsValid()) { World->EditorDestroyActor(Owned.Get(), false); Owned.Reset(); }
+    if (OwnedSun.IsValid()) { World->EditorDestroyActor(OwnedSun.Get(), false); OwnedSun.Reset(); }
     RestoreHidden();
     const bool Dirty = World->GetOutermost()->IsDirty();
     // Hide the open level's own sky, lights, clouds, fog and ground so only the spike lights the
@@ -270,17 +273,23 @@ void RunSpike(const TArray<FString>& Args)
 
     // Sun: the real 0.53 degree disc, low in the south-east (5 degrees unless given), so
     // ridges throw long shadows.
-    UDirectionalLightComponent* Sun = NewObject<UDirectionalLightComponent>(A);
+    // The sun as a regular directional light actor (spawned like the spike actor). The first
+    // version added a light component to the spike actor: it lit the scene but never entered
+    // shadow rendering (no shadow frustums, no virtual shadow pages, a 3 km pillar cast none).
+    ADirectionalLight* SunActor = World->SpawnActor<ADirectionalLight>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+    UDirectionalLightComponent* Sun = SunActor ? Cast<UDirectionalLightComponent>(SunActor->GetLightComponent()) : nullptr;
+    if (!Sun) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Could not spawn the sun")); return; }
+    OwnedSun = SunActor;
+    SunActor->GetRootComponent()->SetMobility(EComponentMobility::Movable);
     Sun->SetIntensity(10.0f);
     Sun->SetLightSourceAngle(0.53f);
     Sun->SetAtmosphereSunLight(true);
     Sun->SetAtmosphereSunLightIndex(0);
-    Sun->SetMobility(EComponentMobility::Movable);
     Sun->SetCastShadows(true);
     Sun->CastRaytracedShadow = ECastRayTracedShadow::Enabled;   // Ray-traced sun shadows, not the project default.
-    Sun->SetDynamicShadowDistanceMovableLight(4.0e6f);         // 40 km: the default reaches only a few hundred metres.
+    Sun->SetDynamicShadowDistanceMovableLight(4.0e6f);         // 40 km for cascaded maps (virtual shadow maps ignore it).
     Sun->SetDynamicShadowCascades(4);
-    Add(Sun);
+    Sun->MarkRenderStateDirty();
     const float SunElevation = Args.Num() > 5 ? FCString::Atof(*Args[5]) : 5.0f;  // Low sun: long shadows across the range.
 
     USkyAtmosphereComponent* Sky = NewObject<USkyAtmosphereComponent>(A);
@@ -313,7 +322,7 @@ void RunSpike(const TArray<FString>& Args)
     // Sun ahead of the camera and 60 degrees to its right, so ridges cast their shadows
     // towards and across the view (a sun behind the camera hides every cast shadow).
     const double ViewYaw = (PeakLocal - Eye).Rotation().Yaw;
-    Sun->SetWorldRotation(FRotator(-SunElevation, ViewYaw + 180.0 - 60.0, 0.0));
+    SunActor->SetActorRotation(FRotator(-SunElevation, ViewYaw + 180.0 - 60.0, 0.0));
     // Shadow probe (7th argument "probe"): a 300 m square, 3 km tall pillar halfway along the
     // view, standing on the terrain's peak height. If the terrain receives sun shadows, the
     // pillar's shadow must lie across it; if it does not, shadows never reach the terrain.
@@ -366,6 +375,8 @@ void UnregisterPlanetLitTerrainSpike()
 {
     if (Owned.IsValid() && Owned->GetWorld()) Owned->GetWorld()->EditorDestroyActor(Owned.Get(), false);
     Owned.Reset();
+    if (OwnedSun.IsValid() && OwnedSun->GetWorld()) OwnedSun->GetWorld()->EditorDestroyActor(OwnedSun.Get(), false);
+    OwnedSun.Reset();
     RestoreHidden();
     LitVertexColor.Reset();
     if (SpikeCommand)
