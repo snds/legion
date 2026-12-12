@@ -181,7 +181,7 @@ void continuity(const Fixture& fx) {
 }
 
 void tiles_and_levels(const Fixture& fx) {
-  const world::Detail detail(fx.master, fx.grid, fx.field);
+  const world::Detail detail(fx.master);
   // Neighbouring tiles, including across a cube-face edge, produce identical edge vertices.
   const int level = 3;
   const std::int64_t last = (std::int64_t{1} << level) - 1;
@@ -240,28 +240,177 @@ void tiles_and_levels(const Fixture& fx) {
 // the master lacked. The descent showed beads along every coast, one per master vertex,
 // because the grid cannot hold a shoreline's sharp turn. These checks keep that out.
 void no_grid_in_detail(const Fixture& fx) {
+  const world::Detail detail(fx.master);
   const unsigned base = fx.master.base_octaves;
-  // 1. How large the draft's error was: filtered master against the analytic surface it was
-  // sampled from, at points between vertices along shores.
+  // 1. How large the draft's error was: the filtered master surface against the detail shape
+  // at the same octaves, at points between vertices along shores.
   double draft_error = 0.0;
   std::vector<Vec3> probes;
-  for (int k = 0; k < 20000 && probes.size() < 400; ++k) {
+  for (int k = 0; k < 40000 && probes.size() < 400; ++k) {
     const double z = 2 * uni() - 1, a = 2 * std::numbers::pi * uni(), r = std::sqrt(1 - z * z);
     const Vec3 p{r * std::cos(a), r * std::sin(a), z};
-    if (std::abs(tectonics::sample_surface(fx.field, fx.grid, p, base)) < 150.0) probes.push_back(p);
+    if (std::abs(detail.surface_m(p, 0)) < 150.0) probes.push_back(p);
   }
   for (const auto& p : probes)
-    draft_error = std::max(draft_error, std::abs(world::sample_master(fx.master, p).surface_m() - tectonics::sample_surface(fx.field, fx.grid, p, base)));
+    draft_error = std::max(draft_error, std::abs(world::sample_master(fx.master, p).surface_m() -
+                                                 world::shape_height(detail.inputs(p), p, base, fx.master.shape)));
   check(draft_error > 5.0, "planted defect: grid-rebuilt shores differ from the true shore");
   // 2. Detail ignores the master's height grid entirely: scrambling it with a vertex-periodic
   // pattern changes nothing in the tiles.
   world::Master scrambled = fx.master;
   for (std::size_t k = 0; k < scrambled.bedrock_m.size(); ++k) scrambled.bedrock_m[k] += (k % 2 ? 300.0f : -300.0f);
-  const world::Detail a(fx.master, fx.grid, fx.field), b(scrambled, fx.grid, fx.field);
+  const world::Detail a(fx.master), b(scrambled);
   bool same = true;
   for (const auto& p : probes) same = same && a.surface_m(p, 9) == b.surface_m(p, 9);
   check(same, "detail tiles take no shape from the master's vertex grid");
-  std::cout << "  shore error a grid rebuild would show: " << draft_error << " m (detail tiles: 0 by construction)\n";
+  // 3. At the master's own vertices, detail at the master's octaves reproduces the stored
+  // surface, so far-away composites and close-up tiles agree.
+  double worst = 0.0;
+  const std::int64_t step = 2 * world::lattice_q / fx.master.res;
+  for (int k = 0; k < 500; ++k) {
+    const int f = k % 6;
+    const unsigned i = static_cast<unsigned>(uni() * fx.master.res), j = static_cast<unsigned>(uni() * fx.master.res);
+    const Vec3 d = world::key_direction(world::face_key(f, -world::lattice_q + i * step, -world::lattice_q + j * step));
+    const auto idx = fx.master.index(f, i, j);
+    worst = std::max(worst, std::abs(world::shape_height(detail.inputs(d), d, base, fx.master.shape) - (fx.master.bedrock_m[idx] + fx.master.cover_m[idx])));
+  }
+  check(worst < 1.0, "detail at master vertices matches the stored surface");
+  std::cout << "  shore error a grid rebuild would show: " << draft_error << " m; vertex agreement " << worst << " m\n";
+}
+
+// The GPU path is float32. Below level 16 it evaluates noise directly; from 16 to 20 it
+// rebases lattice coordinates on each tile's centre. Both must match the double reference in
+// height and, because shading reads slopes, in the slope between neighbouring vertices: fine
+// octaves are millimetres tall but as steep as coarse ones, so float noise would show as grain.
+void gpu_precision(const Fixture& fx) {
+  const world::Detail detail(fx.master);
+  struct Err { double height = 0, slope = 0; };
+  auto worst_at = [&](int level, bool force_direct) {
+    Err worst;
+    const unsigned oct = detail.octaves(level);
+    const double spacing_m = fx.master.radius_m * world::level_spacing_rad(level);
+    for (int face = 0; face < 6; ++face) {
+      const std::int64_t tiles = std::int64_t{1} << level;
+      const world::TileKey key{face, level, static_cast<std::int64_t>(uni() * tiles), static_cast<std::int64_t>(uni() * tiles)};
+      const double size = 2.0 / static_cast<double>(tiles);
+      const double s0 = -1.0 + (key.x + 0.5) * size, t0 = -1.0 + (key.y + 0.5) * size;
+      const auto centre = detail.inputs(world::face_direction(face, s0, t0));
+      auto frame = world::tile_frame(face, level, s0, t0, oct, fx.master.shape, centre);
+      if (force_direct) {  // Planted: float lattice coordinates and float coast sums, no tile frame help.
+        frame.level = world::rebase_level - 1;
+        frame.taylor_octaves = 0;
+        frame.c_ref = float(centre.land - 0.5);
+      }
+      auto both = [&](unsigned i, unsigned j) {
+        const Vec3 d = world::key_direction(world::tile_vertex_key(key, i, j));
+        const auto in = detail.inputs(d);
+        // The shader interpolates master texels minus the centre values, so its inputs are
+        // float offsets; the reference takes the same values in double.
+        const std::array<float, 4> fin{float(in.land - centre.land), float(in.land_m - centre.land_m), float(in.sea_m - centre.sea_m),
+                                       float(in.edit_m - centre.edit_m)};
+        const double ref = world::shape_height({centre.land + fin[0], centre.land_m + fin[1], centre.sea_m + fin[2], centre.edit_m + fin[3]},
+                                               d, oct, fx.master.shape);
+        const float ds = static_cast<float>((static_cast<double>(i) - world::tile_quads / 2.0) * size / world::tile_quads);
+        const float dt = static_cast<float>((static_cast<double>(j) - world::tile_quads / 2.0) * size / world::tile_quads);
+        const float gpu = world::shape_height_gpu(fin, {float(d[0]), float(d[1]), float(d[2])}, ds, dt, oct, fx.master.shape.seed,
+                                                  float(fx.master.shape.base_freq), frame);
+        return std::pair<double, double>{ref, double(frame.h_ref) + double(gpu)};
+      };
+      for (int v = 0; v < 40; ++v) {
+        const unsigned i = static_cast<unsigned>(uni() * world::tile_quads), j = static_cast<unsigned>(uni() * (world::tile_quads + 1));
+        const auto [r0, g0] = both(i, j);
+        const auto [r1, g1] = both(i + 1, j);
+        worst.height = std::max(worst.height, std::abs(r0 - g0));
+        worst.slope = std::max(worst.slope, std::abs((r1 - r0) - (g1 - g0)) / spacing_m);
+      }
+    }
+    return worst;
+  };
+  std::cout << "  gpu float path, worst height / slope error by level:";
+  bool ok = true;
+  Err deepest;
+  for (int level : {0, 4, 8, 12, 15, 16, 18, 20}) {
+    const Err e = worst_at(level, false);
+    if (level == 20) deepest = e;
+    std::cout << ' ' << level << ':' << e.height << "m/" << e.slope;
+    // Height: 5 cm, or a ten-thousandth of the vertex spacing on coarse levels (5 cm on a
+    // 1.2 km level-8 grid is invisible, and the direct path depends on position alone, so
+    // neighbouring tiles still agree exactly). Slope: under a 1% grade everywhere.
+    const double spacing_m = fx.master.radius_m * world::level_spacing_rad(level);
+    ok = ok && e.height < std::max(0.05, 1e-4 * spacing_m) && e.slope < 0.01;
+  }
+  const Err planted = worst_at(20, true);
+  std::cout << "; level 20 without rebasing: " << planted.height << "m/" << planted.slope << '\n';
+  check(ok, "float32 GPU path matches the double reference: invisible height error and under a 1% grade at every level");
+  // Today's analytic spectrum is gentle at fine scales, so the planted error is modest in
+  // absolute terms; rougher spectra (the landform library) scale it up. It must still stand
+  // well clear of the rebased path's error.
+  check(planted.slope > 5.0 * deepest.slope, "planted defect: unrebased float at level 20 shows as wrong slopes");
+}
+
+// A one-cell island's coarse land field is a hexagon (barycentric over the tectonic cells).
+// The coast noise must bend it out of that shape: the hexagon's six-fold harmonic in the
+// island's outline must not stand out of the noise. Planted: the earlier, weaker coast noise.
+struct Hexness { double ratio, area; };
+Hexness hexness(double coast_amp) {
+  const double spacing = 0.0172;  // About 110 km of tectonic cell on an Earth-sized world.
+  constexpr int islands = 24, rays = 360;
+  // Land value at a triangular-lattice node: 1 at the island cell, 0.4 at its ring, 0 beyond.
+  auto node = [](int q, int r) {
+    const int d = (std::abs(q) + std::abs(r) + std::abs(q + r)) / 2;
+    return d == 0 ? 1.0 : d == 1 ? 0.4 : 0.0;
+  };
+  auto field = [&](double x, double y) {  // x, y in cell units; barycentric like sample_cells.
+    const double v = y / (std::sqrt(3.0) / 2.0), u = x - 0.5 * v;
+    const int i = int(std::floor(u)), j = int(std::floor(v));
+    const double fu = u - i, fv = v - j;
+    if (fu + fv < 1.0) return (1.0 - fu - fv) * node(i, j) + fu * node(i + 1, j) + fv * node(i, j + 1);
+    return (fu + fv - 1.0) * node(i + 1, j + 1) + (1.0 - fu) * node(i, j + 1) + (1.0 - fv) * node(i + 1, j);
+  };
+  double h6 = 0.0, rest = 0.0, area = 0.0;
+  for (int k = 0; k < islands; ++k) {
+    const double a = 0.7 + 2.399963 * k, z = -0.9 + 1.8 * (k + 0.5) / islands;  // Spread over the sphere.
+    const Vec3 c{std::sqrt(1 - z * z) * std::cos(a), std::sqrt(1 - z * z) * std::sin(a), z};
+    const Vec3 e1 = normalize(cross(c, std::abs(c[2]) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0})), e2 = cross(c, e1);
+    world::ShapeParams params{static_cast<std::uint32_t>(9001 + k), 1.0 / (2.0 * spacing), coast_amp};
+    std::vector<double> radius(rays);
+    for (int r = 0; r < rays; ++r) {
+      const double th = 2.0 * std::numbers::pi * r / rays;
+      double t = 0.0;
+      for (; t < 2.0; t += 0.004) {
+        const double x = t * std::cos(th), y = t * std::sin(th);
+        Vec3 d{c[0] + spacing * (x * e1[0] + y * e2[0]), c[1] + spacing * (x * e1[1] + y * e2[1]), c[2] + spacing * (x * e1[2] + y * e2[2])};
+        d = normalize(d);
+        if (world::shape_height({field(x, y), 300.0, -3000.0, 0.0}, d, 8, params) <= 0.0) break;
+      }
+      radius[r] = t;
+    }
+    double mean = 0.0;
+    for (double v : radius) mean += v;
+    mean /= rays;
+    area += mean * mean;
+    for (int m = 1; m <= 30; ++m) {
+      double re = 0.0, im = 0.0;
+      for (int r = 0; r < rays; ++r) {
+        const double th = 2.0 * std::numbers::pi * r / rays;
+        re += radius[r] * std::cos(m * th);
+        im += radius[r] * std::sin(m * th);
+      }
+      const double p = (re * re + im * im) / (mean * mean * rays * rays);
+      (m == 6 ? h6 : rest) += p;
+    }
+  }
+  // Six-fold power against the mean power of the other 29 harmonics; 1 means it does not stand out.
+  return {h6 / (rest / 29.0), area / islands / (0.83 * 0.83)};
+}
+
+void no_polygon_coasts() {
+  const auto weak = hexness(0.35), now = hexness(world::ShapeParams{}.coast_amp), none = hexness(0.0);
+  std::cout << "hexness: grid " << none.ratio << ", weak noise " << weak.ratio << ", shipped " << now.ratio << " (area x" << now.area << ")\n";
+  check(none.ratio > 20.0, "planted defect: a bare grid island reads as a hexagon");
+  check(weak.ratio > 4.0, "planted defect: the earlier coast noise leaves the hexagon visible");
+  check(now.ratio < 3.0, "coast noise hides the tectonic grid's hexagon in small islands");
+  check(now.area > 0.4 && now.area < 2.5, "small islands survive the coast noise at about their size");
 }
 }  // namespace
 
@@ -273,6 +422,8 @@ int main() {
   continuity(fx);
   tiles_and_levels(fx);
   no_grid_in_detail(fx);
+  gpu_precision(fx);
+  no_polygon_coasts();
   if (failures) std::cerr << failures << " world master check(s) failed\n";
   else std::cout << "world master: all checks passed\n";
   return failures ? 1 : 0;

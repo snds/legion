@@ -18,14 +18,22 @@ constexpr double pi = std::numbers::pi;
 constexpr double quarter = pi / 4.0;
 constexpr char magic_v1[8] = {'L', 'W', 'M', 'S', 'T', 'R', '0', '1'};
 constexpr char magic_v2[8] = {'L', 'W', 'M', 'S', 'T', 'R', '0', '2'};
+constexpr char magic_v3[8] = {'L', 'W', 'M', 'S', 'T', 'R', '0', '3'};
 
 // Storage step of each float layer, in the order they are written. The bake snaps every
 // value to its step, so the compressed file holds exactly what the bake produced.
 struct LayerSpec { std::vector<float> Master::*field; double step; };
-const std::array<LayerSpec, 9> layer_specs{{
+const std::array<LayerSpec, 9> layer_specs_v2{{
     {&Master::bedrock_m, 1.0}, {&Master::edit_m, 0.1}, {&Master::cover_m, 0.5}, {&Master::ice_m, 0.1},
     {&Master::liquid_level_m, 0.1}, {&Master::wet, 1.0 / 255.0}, {&Master::crust_age_myr, 1.0},
     {&Master::continental, 1.0 / 255.0}, {&Master::orogeny_m, 10.0}}};
+// v3 adds the detail shape's smooth inputs. The land fraction gets a fine step because the
+// coastline is its 0.5 contour.
+const std::array<LayerSpec, 12> layer_specs{{
+    {&Master::bedrock_m, 1.0}, {&Master::edit_m, 0.1}, {&Master::cover_m, 0.5}, {&Master::ice_m, 0.1},
+    {&Master::liquid_level_m, 0.1}, {&Master::wet, 1.0 / 255.0}, {&Master::crust_age_myr, 1.0},
+    {&Master::continental, 1.0 / 255.0}, {&Master::orogeny_m, 10.0}, {&Master::land_frac, 1.0 / 16384.0},
+    {&Master::land_relief_m, 0.5}, {&Master::sea_relief_m, 0.5}}};
 
 std::int64_t quantize(float v, double step) { return static_cast<std::int64_t>(std::llround(static_cast<double>(v) / step)); }
 
@@ -250,12 +258,15 @@ Master bake_master(const tectonics::World& world, const tectonics::Grid& grid, c
   m.radius_m = world.recipe.radius_m;
   m.sea_level_m = recipe.sea_level_m;
   m.seed = field.seed;
-  m.base_octaves = level_octaves(field, (pi / 2.0) / recipe.res);
+  m.shape.seed = static_cast<std::uint32_t>(field.seed ^ (field.seed >> 32));
+  m.shape.base_freq = 1.0 / (2.0 * field.spacing_rad);
+  m.cell_spacing_rad = field.spacing_rad;
+  m.base_octaves = level_octaves(field.spacing_rad, (pi / 2.0) / recipe.res);
   const NodeGraph g = build_graph(recipe.res);
   const std::size_t n = g.size();
 
   // 1. Sample the tectonic surface and crust record at every unique vertex.
-  std::vector<double> surface(n), continental(n), age(n), orogeny(n);
+  std::vector<double> surface(n), continental(n), age(n), orogeny(n), land_in(n), land_rel(n), sea_rel(n);
   std::vector<double> cell_age(world.cells.size()), cell_orogeny(world.cells.size());
   for (std::size_t c = 0; c < world.cells.size(); ++c) {
     cell_age[c] = world.cells[c].age_myr;
@@ -264,8 +275,13 @@ Master bake_master(const tectonics::World& world, const tectonics::Grid& grid, c
   parallel_for(n, [&](std::size_t a, std::size_t b) {
     for (std::size_t i = a; i < b; ++i) {
       const Vec3 d = key_direction(g.key[i]);
-      surface[i] = tectonics::sample_surface(field, grid, d, m.base_octaves);
-      continental[i] = std::clamp(tectonics::sample_cells(field.land, grid, d), 0.0, 1.0);
+      // Detail-shape inputs, snapped to their storage steps first so that the stored surface
+      // is exactly what Detail produces at this vertex from the stored inputs.
+      land_in[i] = std::round(tectonics::sample_cells(field.land, grid, d) * 16384.0) / 16384.0;
+      land_rel[i] = std::round(tectonics::sample_cells(field.land_m, grid, d) * 2.0) / 2.0;
+      sea_rel[i] = std::round(tectonics::sample_cells(field.sea_m, grid, d) * 2.0) / 2.0;
+      surface[i] = shape_height({land_in[i], land_rel[i], sea_rel[i], 0.0}, d, m.base_octaves, m.shape);
+      continental[i] = std::clamp(land_in[i], 0.0, 1.0);
       age[i] = tectonics::sample_cells(cell_age, grid, d);
       orogeny[i] = tectonics::sample_cells(cell_orogeny, grid, d);
     }
@@ -426,7 +442,8 @@ Master bake_master(const tectonics::World& world, const tectonics::Grid& grid, c
   const std::size_t total = 6 * m.face_vertices();
   auto resize = [&](auto& v) { v.assign(total, {}); };
   resize(m.bedrock_m); resize(m.edit_m); resize(m.cover_m); resize(m.ice_m); resize(m.liquid_level_m); resize(m.wet);
-  resize(m.crust_age_myr); resize(m.continental); resize(m.orogeny_m); resize(m.liquid_kind); resize(m.cover_kind);
+  resize(m.crust_age_myr); resize(m.continental); resize(m.orogeny_m);
+  resize(m.land_frac); resize(m.land_relief_m); resize(m.sea_relief_m); resize(m.liquid_kind); resize(m.cover_kind);
   for (std::size_t v = 0; v < total; ++v) {
     const auto i = g.node_of[v];
     m.bedrock_m[v] = static_cast<float>(surface[i] - cover[i]);
@@ -436,6 +453,9 @@ Master bake_master(const tectonics::World& world, const tectonics::Grid& grid, c
     m.crust_age_myr[v] = static_cast<float>(age[i]);
     m.continental[v] = static_cast<float>(continental[i]);
     m.orogeny_m[v] = static_cast<float>(orogeny[i]);
+    m.land_frac[v] = static_cast<float>(land_in[i]);
+    m.land_relief_m[v] = static_cast<float>(land_rel[i]);
+    m.sea_relief_m[v] = static_cast<float>(sea_rel[i]);
     m.liquid_kind[v] = kind[i];
     m.cover_kind[v] = cover[i] > 0.5 ? static_cast<std::uint8_t>(CoverKind::sediment) : static_cast<std::uint8_t>(CoverKind::bare);
   }
@@ -458,6 +478,7 @@ LayerSample sample_master(const Master& m, const Vec3& unit, Filter filter) {
     const int i = static_cast<int>(std::lround(x)), j = static_cast<int>(std::lround(y));
     s = {at(m.bedrock_m, i, j), at(m.edit_m, i, j), at(m.cover_m, i, j), at(m.ice_m, i, j), at(m.liquid_level_m, i, j), at(m.wet, i, j),
          at(m.crust_age_myr, i, j), at(m.continental, i, j), at(m.orogeny_m, i, j)};
+    if (!m.land_frac.empty()) { s.land_frac = at(m.land_frac, i, j); s.land_relief_m = at(m.land_relief_m, i, j); s.sea_relief_m = at(m.sea_relief_m, i, j); }
     return s;
   }
   const int i0 = std::clamp(static_cast<int>(std::floor(x)), 0, last - 1);
@@ -481,6 +502,11 @@ LayerSample sample_master(const Master& m, const Vec3& unit, Filter filter) {
   s.crust_age_myr = filt(m.crust_age_myr);
   s.continental = std::clamp(filt(m.continental), 0.0, 1.0);
   s.orogeny_m = std::max(0.0, filt(m.orogeny_m));
+  if (!m.land_frac.empty()) {
+    s.land_frac = filt(m.land_frac);
+    s.land_relief_m = filt(m.land_relief_m);
+    s.sea_relief_m = filt(m.sea_relief_m);
+  }
   (void)catmull;
   return s;
 }
@@ -493,12 +519,15 @@ void quantize_layers(Master& m) {
 void write_master(const Master& m, const std::filesystem::path& path) {
   std::ofstream out(path, std::ios::binary);
   if (!out) throw std::runtime_error("cannot write " + path.string());
-  out.write(magic_v2, sizeof magic_v2);
+  out.write(magic_v3, sizeof magic_v3);
   put(out, static_cast<std::uint32_t>(m.res));
   put(out, m.radius_m);
   put(out, m.sea_level_m);
   put(out, static_cast<std::uint32_t>(m.base_octaves));
   put(out, m.seed);
+  put(out, m.shape.seed);
+  put(out, m.shape.base_freq);
+  put(out, m.cell_spacing_rad);
   const std::size_t total = 6 * m.face_vertices();
   auto put_packed = [&](const std::vector<unsigned char>& bytes) {
     put(out, static_cast<std::uint64_t>(bytes.size()));
@@ -524,7 +553,8 @@ Master read_master(const std::filesystem::path& path) {
   char head[8];
   in.read(head, sizeof head);
   const bool v1 = in && std::memcmp(head, magic_v1, sizeof head) == 0, v2 = in && std::memcmp(head, magic_v2, sizeof head) == 0;
-  if (!v1 && !v2) throw std::runtime_error("not a world master file");
+  const bool v3 = in && std::memcmp(head, magic_v3, sizeof head) == 0;
+  if (!v1 && !v2 && !v3) throw std::runtime_error("not a world master file");
   Master m;
   std::uint32_t res = 0, octaves = 0;
   get(in, res);
@@ -535,9 +565,14 @@ Master read_master(const std::filesystem::path& path) {
   get(in, octaves);
   m.base_octaves = octaves;
   get(in, m.seed);
+  if (v3) {
+    get(in, m.shape.seed);
+    get(in, m.shape.base_freq);
+    get(in, m.cell_spacing_rad);
+  }
   const std::size_t total = 6 * m.face_vertices();
-  if (v1) {  // Uncompressed float32 layers, from the first W1 build.
-    for (const auto& spec : layer_specs) get_vec(in, m.*spec.field, total);
+  if (v1) {  // Uncompressed float32 layers, from the first W1 build. No detail inputs.
+    for (const auto& spec : layer_specs_v2) get_vec(in, m.*spec.field, total);
     get_vec(in, m.liquid_kind, total);
     get_vec(in, m.cover_kind, total);
     return m;
@@ -551,7 +586,7 @@ Master read_master(const std::filesystem::path& path) {
     if (!in) throw std::runtime_error("truncated world master");
     return decode_layer(bytes, m.res, total);
   };
-  for (const auto& spec : layer_specs) {
+  const auto read_layer = [&](const LayerSpec& spec) {
     double step = 0.0;
     get(in, step);
     if (!(step > 0.0)) throw std::runtime_error("corrupt world master layer step");
@@ -559,7 +594,9 @@ Master read_master(const std::filesystem::path& path) {
     auto& layer = m.*spec.field;
     layer.resize(total);
     for (std::size_t k = 0; k < total; ++k) layer[k] = static_cast<float>(static_cast<double>(q[k]) * step);
-  }
+  };
+  if (v3) for (const auto& spec : layer_specs) read_layer(spec);
+  else for (const auto& spec : layer_specs_v2) read_layer(spec);
   for (auto* kinds : {&m.liquid_kind, &m.cover_kind}) {
     const auto q = get_packed();
     kinds->resize(total);
@@ -577,23 +614,25 @@ Key tile_vertex_key(const TileKey& t, unsigned i, unsigned j) {
 
 double level_spacing_rad(int level) { return (pi / 2.0) / (static_cast<double>(tile_quads) * std::ldexp(1.0, level)); }
 
-unsigned level_octaves(const tectonics::SurfaceField& field, double spacing_rad) {
+unsigned level_octaves(double cell_spacing_rad, double spacing_rad) {
   // The finest detail band (abyssal hills, 4x the base frequency) must keep at least two
   // vertices per wavelength, or it would alias into shimmer.
-  const double ratio = field.spacing_rad / (4.0 * spacing_rad);
+  const double ratio = cell_spacing_rad / (4.0 * spacing_rad);
   if (ratio < 1.0) return 0;
-  return std::min(24u, 1u + static_cast<unsigned>(std::floor(std::log(ratio) / std::log(2.03))));
+  return std::min(max_shape_octaves, 1u + static_cast<unsigned>(std::floor(std::log(ratio) / std::log(2.03))));
 }
 
-Detail::Detail(const Master& master, const tectonics::Grid& grid, const tectonics::SurfaceField& field)
-    : master_(master), grid_(grid), field_(field) {
-  for (int l = 0; l <= max_level; ++l) octaves_[l] = std::max(master.base_octaves, level_octaves(field, level_spacing_rad(l)));
+Detail::Detail(const Master& master) : master_(master) {
+  if (master.land_frac.empty()) throw std::invalid_argument("this master has no detail inputs (written before v3)");
+  for (int l = 0; l <= max_level; ++l) octaves_[l] = std::max(master.base_octaves, level_octaves(master.cell_spacing_rad, level_spacing_rad(l)));
 }
 
-double Detail::surface_m(const Vec3& unit, int level) const {
-  const unsigned o = octaves_.at(static_cast<std::size_t>(std::clamp(level, 0, max_level)));
-  return tectonics::sample_surface(field_, grid_, unit, o) + sample_master(master_, unit).edit_m;
+ShapeInputs Detail::inputs(const Vec3& unit) const {
+  const LayerSample s = sample_master(master_, unit);
+  return {s.land_frac, s.land_relief_m, s.sea_relief_m, s.edit_m};
 }
+
+double Detail::surface_m(const Vec3& unit, int level) const { return shape_height(inputs(unit), unit, octaves(level), master_.shape); }
 
 TileLayers build_tile(const Detail& detail, const TileKey& key) {
   TileLayers t;
