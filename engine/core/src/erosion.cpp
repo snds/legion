@@ -37,11 +37,6 @@ double value_noise(double x_m, double y_m, double wl_m, std::uint32_t octave, st
   return (1 - ty) * ((1 - tx) * at(ix, iy) + tx * at(ix + 1, iy)) + ty * ((1 - tx) * at(ix, iy + 1) + tx * at(ix + 1, iy + 1));
 }
 
-double smoothstep01(double t) {
-  t = std::clamp(t, 0.0, 1.0);
-  return t * t * (3 - 2 * t);
-}
-
 struct Grid {
   int n = 0;
   double dx = 0;
@@ -227,6 +222,13 @@ Result erode_region(const Params& p) {
       for (double wl = 8000.0; wl > 200.0; wl *= 0.5, ++o, amp *= 0.55) z += amp * value_noise(xm, ym, wl, o, p.seed);
       h[i] = z;
       uplift[i] = p.uplift_m_per_yr * (1.0 + p.uplift_variation * value_noise(xm, ym, 15000.0, 99, p.seed));
+      if (p.belt_width_m > 0) {
+        const double a = p.belt_angle_deg * std::numbers::pi / 180.0, half = 0.5 * g.n * g.dx;
+        const double along = (xm - half) * std::cos(a) + (ym - half) * std::sin(a);
+        const double across = -(xm - half) * std::sin(a) + (ym - half) * std::cos(a) + 0.35 * p.belt_width_m * value_noise(along, 0.0, 20000.0, 98, p.seed) * 2.0;
+        const double q = across / p.belt_width_m;
+        uplift[i] *= p.belt_floor + (1.0 - p.belt_floor) * std::exp(-q * q);
+      }
       double unit_erod = 1.0, unit_strength = 1.0;
       if (p.rock_unit_m > 0) {
         // Voronoi rock units: each block its own hardness; contacts between blocks are weaker.

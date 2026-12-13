@@ -33,6 +33,12 @@ struct Params {
   // Rivers and hillslopes.
   double uplift_m_per_yr = 8e-4;
   double uplift_variation = 0.8;      // +-40% at 15 km.
+  // A main range: uplift peaks along a gently winding axis through the centre (at this angle,
+  // degrees from east) and falls to belt_floor of its peak over belt_width_m either side, so
+  // a main divide forms and trunk valleys collect the side valleys. 0 = uniform uplift.
+  double belt_width_m = 0.0;
+  double belt_angle_deg = 30.0;
+  double belt_floor = 0.25;
   double erodibility = 1.2e-5;        // K, with area in m^2 (m^(1-2m)/yr).
   double area_exponent = 0.45;        // m (n = 1).
   double critical_slope_deg = 38.0;

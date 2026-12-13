@@ -50,6 +50,8 @@ int main(int argc, char** argv) {
     else if (k == "--glacial-steps") p.glacial_steps = std::stoi(v);
     else if (k == "--fluvial-steps") p.fluvial_steps = std::stoi(v);
     else if (k == "--ela") p.ela_m = std::stod(v);
+    else if (k == "--belt") p.belt_width_m = std::stod(v);
+    else if (k == "--uplift") p.uplift_m_per_yr = std::stod(v);
     else if (k == "--gullies") gullies = v != "0";
     else if (k == "--window") window = std::stoi(v);
   }
