@@ -2,6 +2,7 @@
 // and writes the heights, a hillshade and relief measures for comparison with real terrain.
 //   planet-erode --out DIR [--size 1024] [--spacing 53] [--seed 1] [--glacial-steps 30]
 //                [--ela 2200] [--gullies 1] [--window 256] [--belt 0] [--gpu-shaped 0]
+//                [--lakes 1] [--erodibility 1.4e-5] [--dump-step S --dump-dir D]
 // Outputs: height.f64 (row-major doubles), ice.f64, hillshade.pgm, stats.json.
 #include "planet/erosion.hpp"
 
@@ -41,6 +42,8 @@ int main(int argc, char** argv) {
   p.size = 1024;
   bool gullies = true;
   int window = 256;
+  int dump_step = -2;
+  std::filesystem::path dump_dir;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string k = argv[i], v = argv[i + 1];
     if (k == "--out") out = v;
@@ -57,9 +60,28 @@ int main(int argc, char** argv) {
     else if (k == "--gpu-shaped") p.gpu_shaped = v != "0";
     else if (k == "--lakes") p.glacial_lakes = v != "0";
     else if (k == "--erodibility") p.erodibility = std::stod(v);
+    else if (k == "--dump-step") dump_step = std::stoi(v);
+    else if (k == "--dump-dir") dump_dir = v;
   }
   std::filesystem::create_directories(out);
-  Result r = erode_region(p);
+  StageHook hook;
+  if (dump_step >= 0 && !dump_dir.empty()) {
+    // Every stage of one step, plus the fixed fields, for the GPU kernel check.
+    std::filesystem::create_directories(dump_dir);
+    hook = [&](int step, std::string_view stage, const std::vector<double>& v) {
+      if (step == -1 || step == dump_step) write_doubles(dump_dir / (std::string(stage) + ".f64"), v);
+    };
+    const bool glacial = dump_step >= p.fluvial_steps;
+    const double dt = glacial ? p.glacial_dt_yr : p.fluvial_dt_yr;
+    std::ofstream meta(dump_dir / "meta.json");
+    meta.precision(17);
+    meta << "{\"size\":" << p.size << ",\"spacing_m\":" << p.spacing_m << ",\"seed\":" << p.seed << ",\"step\":" << dump_step << ",\"dt_yr\":" << dt
+         << ",\"glacial\":" << (glacial ? "true" : "false") << ",\"lakes\":" << (glacial && p.glacial_lakes ? "true" : "false")
+         << ",\"fill_drop_m\":" << (glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m) << ",\"erodibility\":" << p.erodibility
+         << ",\"area_exponent\":" << p.area_exponent << ",\"critical_slope_deg\":" << p.critical_slope_deg << ",\"diffusivity\":" << p.diffusivity_m2_per_yr
+         << ",\"slope_neighbours\":" << p.slope_neighbours << "}\n";
+  }
+  Result r = erode_region(p, hook);
   const ReliefStats before = relief_stats(r.height_m, r.size, r.spacing_m, window);
   if (gullies) add_gullies(r.height_m, r.size, r.spacing_m);
   const ReliefStats st = relief_stats(r.height_m, r.size, r.spacing_m, window);

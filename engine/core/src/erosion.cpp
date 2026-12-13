@@ -383,7 +383,9 @@ void limit_slopes(std::vector<double>& z, int size, double spacing_m, double cri
   }
 }
 
-Result erode_region(const Params& p) {
+Result erode_region(const Params& p) { return erode_region(p, {}); }
+
+Result erode_region(const Params& p, const StageHook& hook) {
   const Grid g{p.size, p.spacing_m};
   const int n = p.size * p.size;
   Result r;
@@ -449,6 +451,17 @@ Result erode_region(const Params& p) {
   Glacier ice;
   ice.c = std::max(1, p.ice_coarsen);
 
+  auto emit = [&](int step, std::string_view stage, const std::vector<double>& v) {
+    if (hook) hook(step, stage, v);
+  };
+  auto emit_int = [&](int step, std::string_view stage, const auto& v) {
+    if (!hook) return;
+    std::vector<double> d(v.begin(), v.end());
+    hook(step, stage, d);
+  };
+  emit(-1, "uplift_rate", uplift);
+  emit(-1, "erodibility", erod);
+  emit(-1, "strength", strength);
   const int total = p.fluvial_steps + p.glacial_steps;
   auto t0 = std::chrono::steady_clock::now();
   for (int s = 0; s < total; ++s) {
@@ -458,15 +471,17 @@ Result erode_region(const Params& p) {
       r.fluvial_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
       t0 = std::chrono::steady_clock::now();
     }
+    emit(s, "start", h);
     // Uplift first (edges stay at base level), so the fill sees it: uneven uplift on a
     // sediment floor then makes no new pits for the river solve.
     for (int i = 0; i < n; ++i)
       if (!g.edge(i)) h[i] += uplift[i] * dt;
+    emit(s, "uplifted", h);
     if (p.gpu_shaped) {
-      kern.fill(h, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : 1e-4);
+      kern.fill(h, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m);
     } else {
       fill = h;
-      fill_depressions(g, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : 1e-4);
+      fill_depressions(g, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m);
     }
     // Receivers: a downslope neighbour chosen by slope^2, fresh each step.
     for (int i = 0; i < n; ++i) {
@@ -490,6 +505,9 @@ Result erode_region(const Params& p) {
         if (pick <= 0) break;
       }
     }
+    emit(s, "fill", fill);
+    emit_int(s, "receiver", receiver);
+    emit(s, "rdist", rdist);
     // Depressions: filled with sediment, or (glacial phase, glacial_lakes) left as lakes, a
     // water layer whose surface is the local base level.
     const bool lakes = glacial && p.glacial_lakes;
@@ -497,6 +515,8 @@ Result erode_region(const Params& p) {
       lake[i] = lakes && fill[i] > h[i];
       if (!lakes) h[i] = std::max(h[i], fill[i]);
     }
+    emit_int(s, "lake", lake);
+    emit(s, "filled", h);
     if (p.gpu_shaped) {
       kern.area(receiver, area);
       for (int i = 0; i < n; ++i)
@@ -537,6 +557,8 @@ Result erode_region(const Params& p) {
         h[i] = std::max((h[i] + f * base) / (1 + f), base);
       }
     }
+    emit(s, "area", area);
+    emit(s, "incised", h);
     // Glaciers.
     if (glacial) {
       ice.run(g, h, p.ela_m, s == p.fluvial_steps ? 20000 : 3000, slide, thick);
@@ -564,15 +586,17 @@ Result erode_region(const Params& p) {
         h.swap(next);
       }
     }
+    emit(s, "diffused", h);
     if (p.gpu_shaped) kern.limit(h, critical, strength, p.slope_neighbours);
     else limit_slopes(h, g.n, g.dx, critical, strength, p.slope_neighbours);
+    emit(s, "limited", h);
   }
   r.kernels = kern.counts;
   // Lake depth over the final bedrock (glacial lakes only).
   r.lake_m.assign(n, 0.0);
   if (p.glacial_lakes && p.glacial_steps > 0) {
-    if (p.gpu_shaped) kern.fill(h, fill, 1e-4);
-    else { fill = h; fill_depressions(g, fill, 1e-4); }
+    if (p.gpu_shaped) kern.fill(h, fill, p.fill_drop_m);
+    else { fill = h; fill_depressions(g, fill, p.fill_drop_m); }
     for (int i = 0; i < n; ++i) r.lake_m[i] = fill[i] - h[i];
   }
   const double tail = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

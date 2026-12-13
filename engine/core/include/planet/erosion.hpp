@@ -25,6 +25,8 @@
 // All randomness is hashed from (seed, cell, step), and every ordering breaks ties by cell
 // index, so a run is identical on every platform and thread count.
 #include <cstdint>
+#include <functional>
+#include <string_view>
 #include <vector>
 
 namespace planet::erosion {
@@ -57,7 +59,10 @@ struct Params {
   double glacial_dt_yr = 1e4;
   double glacial_erodibility = 1e-4;  // Erosion per metre of sliding.
   int ice_coarsen = 4;                // Ice grid = size / ice_coarsen.
-  double floor_drop_m = 0.5;          // Sediment fill: drop per cell towards the outlet.
+  double floor_drop_m = 0.5;          // Glacial-phase sediment fill (glacial_lakes off): drop per cell.
+  // River-phase sediment and lake surfaces: drop per cell towards the outlet. A few float32
+  // steps at 4 km (0.5 mm), so a GPU's fill never comes out flat.
+  double fill_drop_m = 2e-3;
   // Glacial phase: closed basins stay lakes (a water layer over the bedrock, its surface the
   // rivers' local base level) instead of filling flat with sediment.
   bool glacial_lakes = true;
@@ -90,6 +95,13 @@ struct Result {
 };
 
 [[nodiscard]] Result erode_region(const Params& params);
+
+// The same, reporting each stage's field as it is made, for checking a GPU port stage by stage.
+// step -1: the fixed fields (uplift_rate m/yr, erodibility and strength factors). Then per
+// step: start, uplifted, fill, receiver (cell index), rdist (m), lake (0/1), filled, area
+// (m^2), incised, diffused, limited.
+using StageHook = std::function<void(int step, std::string_view stage, const std::vector<double>& values)>;
+[[nodiscard]] Result erode_region(const Params& params, const StageHook& hook);
 
 // Limit every slope to tan(critical) * strength[i] (per cell, 1 = nominal), lowest cells first.
 // neighbours: 8 or 16.
