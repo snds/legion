@@ -79,7 +79,8 @@ int main(int argc, char** argv) {
          << ",\"glacial\":" << (glacial ? "true" : "false") << ",\"lakes\":" << (glacial && p.glacial_lakes ? "true" : "false")
          << ",\"fill_drop_m\":" << (glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m) << ",\"erodibility\":" << p.erodibility
          << ",\"area_exponent\":" << p.area_exponent << ",\"critical_slope_deg\":" << p.critical_slope_deg << ",\"diffusivity\":" << p.diffusivity_m2_per_yr
-         << ",\"slope_neighbours\":" << p.slope_neighbours << "}\n";
+         << ",\"slope_neighbours\":" << p.slope_neighbours << ",\"ela_m\":" << p.ela_m << ",\"ice_coarsen\":" << p.ice_coarsen
+         << ",\"ice_iterations\":" << (dump_step == p.fluvial_steps ? 20000 : 3000) << ",\"glacial_erodibility\":" << p.glacial_erodibility << "}\n";
   }
   Result r = erode_region(p, hook);
   const ReliefStats before = relief_stats(r.height_m, r.size, r.spacing_m, window);

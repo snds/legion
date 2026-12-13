@@ -14,7 +14,10 @@
 //   IncisionInitCS, IncisionJumpCS*, IncisionFinishCS   implicit stream power, affine maps
 //   DiffusionCS*                              linear diffusion sub-steps
 //   LimitPassCS*                              slope limit over 16 neighbours to a fixed point
-// (* = repeated). The glacier (shallow ice, coarse grid) follows in a later file.
+//   glacial phase, after incision:
+//   GlacierBedCS, then per iteration GlacierResetCS, GlacierDiffCS, GlacierStepCS (Ice -> Ice2)
+//   GlacierUpsampleCS, GlacierErodeCS
+// (* = repeated).
 //
 // glslang compiles this for the cloud check (-D: HLSL); Unreal compiles the same source with DXC.
 
@@ -31,6 +34,10 @@ float AreaExp;     // m.
 float Critical;    // tan(critical slope).
 float DiffC;       // Diffusivity dt / substeps / dx^2.
 float Pad0;
+uint NC;           // Ice grid cells per side (N / C).
+uint C;            // Ice grid coarsening.
+float Ela;         // Equilibrium-line altitude, m.
+float KgDt;        // Glacial erodibility times dt.
 
 RWStructuredBuffer<float> H;        // Bedrock height (in/out).
 RWStructuredBuffer<float> H2;       // Ping-pong partner of H.
@@ -53,6 +60,14 @@ RWStructuredBuffer<float> Uplift;   // m/yr.
 RWStructuredBuffer<float> Erod;     // Erodibility factor.
 RWStructuredBuffer<float> Strength; // Critical-slope factor.
 RWStructuredBuffer<uint> Flag;      // [0]: something changed this pass.
+RWStructuredBuffer<float> Bed;      // Ice grid: block-mean bed.
+RWStructuredBuffer<float> Ice;      // Ice grid: thickness (warm-started across steps).
+RWStructuredBuffer<float> Ice2;
+RWStructuredBuffer<float> IceD;     // Ice grid: diffusivity.
+RWStructuredBuffer<float> IceU;     // Ice grid: sliding speed, m/yr.
+RWStructuredBuffer<uint> DMax;      // [0]: largest diffusivity this iteration (float bits).
+RWStructuredBuffer<float> Slide;    // Fine grid: sliding speed.
+RWStructuredBuffer<float> IceF;     // Fine grid: ice thickness.
 
 static const int OX[8] = {1, 1, 0, -1, -1, -1, 0, 1};
 static const int OY[8] = {0, 1, 1, 1, 0, -1, -1, -1};
@@ -240,4 +255,83 @@ static const float KD[16] = {1, 1.41421356237f, 1, 1.41421356237f, 1, 1.41421356
   }
   if (m < H[i]) InterlockedOr(Flag[0], 1u);
   H2[i] = m;
+}
+
+// ---- Glacier: shallow ice on the coarse grid (NC x NC, cell Dx * C) ----------------------
+// Glen's law (n = 3) deformation plus sliding u = Cs tau^2 (capped), diffusivity capped where
+// the shallow-ice approximation overstates flow on steep beds; explicit steps sized by the
+// largest diffusivity, found on the GPU (atomic max on float bits, all values >= 0).
+static const float GLEN = 2.0f * 7.6e-17f / 5.0f;
+static const float RHO_G = 917.0f * 9.81f;
+static const float SLIDING = 1e-9f, MAX_SLIDING = 300.0f, MAX_DIFF = 3e5f;
+static const float BETA = 0.007f, MAX_BALANCE = 2.0f;
+
+#define ICE_CELL(id)                            \
+  const uint i = id.x;                          \
+  if (i >= NC * NC) return;                     \
+  const uint x = i % NC, y = i / NC;
+
+bool IceEdge(uint x, uint y) { return x == 0 || y == 0 || x == NC - 1 || y == NC - 1; }
+
+[numthreads(64, 1, 1)] void GlacierBedCS(uint3 id : SV_DispatchThreadID) {
+  ICE_CELL(id)
+  float sum = 0;
+  for (uint j = 0; j < C; ++j)
+    for (uint k = 0; k < C; ++k) sum += H[(y * C + j) * N + x * C + k];
+  Bed[i] = sum / float(C * C);
+}
+
+[numthreads(1, 1, 1)] void GlacierResetCS(uint3 id : SV_DispatchThreadID) { DMax[0] = asuint(1e-9f); }
+
+[numthreads(64, 1, 1)] void GlacierDiffCS(uint3 id : SV_DispatchThreadID) {
+  ICE_CELL(id)
+  const float h = Ice[i];
+  if (h <= 0 || IceEdge(x, y)) { IceD[i] = 0; IceU[i] = 0; return; }
+  const float dxc = Dx * float(C);
+  const float gx = ((Bed[i + 1] + Ice[i + 1]) - (Bed[i - 1] + Ice[i - 1])) / (2 * dxc);
+  const float gy = ((Bed[i + NC] + Ice[i + NC]) - (Bed[i - NC] + Ice[i - NC])) / (2 * dxc);
+  const float g2 = gx * gx + gy * gy, grad = sqrt(g2);
+  const float tau = RHO_G * h * grad;
+  const float u = min(SLIDING * tau * tau, MAX_SLIDING);
+  IceU[i] = u;
+  const float h2 = h * h;
+  const float d = GLEN * RHO_G * RHO_G * RHO_G * (h2 * h2 * h) * g2 + u * h / max(grad, 1e-6f);
+  const float dc = min(d, MAX_DIFF);
+  IceD[i] = dc;
+  InterlockedMax(DMax[0], asuint(dc));
+}
+
+[numthreads(64, 1, 1)] void GlacierStepCS(uint3 id : SV_DispatchThreadID) {
+  ICE_CELL(id)
+  if (IceEdge(x, y)) { Ice2[i] = Ice[i]; return; }
+  const float dxc = Dx * float(C);
+  const float dt = min(5.0f, 0.2f * dxc * dxc / asfloat(DMax[0]));
+  const float si = Bed[i] + Ice[i];
+  const uint nb[4] = {i + 1, i - 1, i + NC, i - NC};
+  float div = 0;
+  for (int k = 0; k < 4; ++k) {
+    const uint j = nb[k];
+    div += 0.5f * (IceD[i] + IceD[j]) * ((Bed[j] + Ice[j]) - si) / (dxc * dxc);
+  }
+  const float balance = min(MAX_BALANCE, BETA * (si - Ela));
+  Ice2[i] = max(0.0f, Ice[i] + dt * (div + balance));
+}
+
+// Back to the fine grid, bilinear (cell centres).
+[numthreads(64, 1, 1)] void GlacierUpsampleCS(uint3 id : SV_DispatchThreadID) {
+  CELL(id)
+  const float fx = (float(x) + 0.5f) / float(C) - 0.5f, fy = (float(y) + 0.5f) / float(C) - 0.5f;
+  const int ix = clamp(int(floor(fx)), 0, int(NC) - 2), iy = clamp(int(floor(fy)), 0, int(NC) - 2);
+  const float tx = clamp(fx - ix, 0.0f, 1.0f), ty = clamp(fy - iy, 0.0f, 1.0f);
+  const uint a = iy * NC + ix;
+  Slide[i] = (1 - ty) * ((1 - tx) * IceU[a] + tx * IceU[a + 1]) + ty * ((1 - tx) * IceU[a + NC] + tx * IceU[a + NC + 1]);
+  IceF[i] = (1 - ty) * ((1 - tx) * Ice[a] + tx * Ice[a + 1]) + ty * ((1 - tx) * Ice[a + NC] + tx * Ice[a + NC + 1]);
+}
+
+// Erosion by sliding, at most 6 mm/yr, fading to nothing 300 m below the basin's spill level.
+[numthreads(64, 1, 1)] void GlacierErodeCS(uint3 id : SV_DispatchThreadID) {
+  CELL(id)
+  if (IsEdge(x, y)) return;
+  const float depth = max(0.0f, W[i] - H[i]);
+  H[i] = H[i] - min(KgDt * Slide[i], 0.006f * UpliftDt) * max(0.0f, 1.0f - depth / 300.0f);
 }

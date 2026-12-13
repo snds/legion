@@ -561,7 +561,14 @@ Result erode_region(const Params& p, const StageHook& hook) {
     emit(s, "incised", h);
     // Glaciers.
     if (glacial) {
+      if (hook) {
+        const int nc = g.n / ice.c;
+        if (static_cast<int>(ice.thickness.size()) != nc * nc) ice.thickness.assign(static_cast<std::size_t>(nc) * nc, 0.0);
+        emit(s, "ice_start", ice.thickness);
+      }
       ice.run(g, h, p.ela_m, s == p.fluvial_steps ? 20000 : 3000, slide, thick);
+      emit(s, "slide", slide);
+      emit(s, "ice", thick);
       for (int i = 0; i < n; ++i) {
         if (g.edge(i)) continue;
         // At most 6 mm/yr, fading to nothing 300 m below the basin's spill level: the adverse
@@ -571,6 +578,7 @@ Result erode_region(const Params& p, const StageHook& hook) {
         h[i] -= std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt) * std::max(0.0, 1.0 - depth / 300.0);
       }
       r.ice_m = thick;
+      emit(s, "glaciated", h);
     }
     // Hillslopes: diffusion, then the slope limit.
     if (p.diffusivity_m2_per_yr > 0) {

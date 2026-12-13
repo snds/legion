@@ -99,7 +99,8 @@ struct Result {
 // The same, reporting each stage's field as it is made, for checking a GPU port stage by stage.
 // step -1: the fixed fields (uplift_rate m/yr, erodibility and strength factors). Then per
 // step: start, uplifted, fill, receiver (cell index), rdist (m), lake (0/1), filled, area
-// (m^2), incised, diffused, limited.
+// (m^2), incised, then in the glacial phase ice_start (coarse ice thickness before the step,
+// (size/ice_coarsen)^2), slide (m/yr), ice (m) and glaciated, then diffused, limited.
 using StageHook = std::function<void(int step, std::string_view stage, const std::vector<double>& values)>;
 [[nodiscard]] Result erode_region(const Params& params, const StageHook& hook);
 

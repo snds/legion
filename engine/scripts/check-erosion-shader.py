@@ -17,11 +17,13 @@ Limits (float32 heights carry about 0.1 mm at 2 km):
   - area: identical counts (integers);
   - chained step: median difference under 1 cm (where receivers agree the step matches;
     a flipped receiver moves water to a neighbour, which shows locally).
+  - glacier (glacial-phase dumps): ice thickness within 2% of the thickest ice after the
+    step's thousands of explicit iterations in float32; glacial erosion within 5 mm;
   - planted: the incision kernel run with erodibility 1% high must fail its 5 mm limit.
 
 Needs: glslangValidator, spirv-dis, numpy, wgpu.
 Usage: check-erosion-shader.py DUMP_DIR [--json OUT] [--bake STEPS [--batch 8]]
-  --bake times STEPS whole river steps from the dump's start (kernels only; flags read once
+  --bake times STEPS whole steps from the dump's start (glacial if the dump is) (kernels only; flags read once
   per batch of passes), for sizing a bake on a real GPU.
 """
 import argparse
@@ -123,9 +125,11 @@ def globals_for(meta, kdt_scale=1.0):
     diff = meta["diffusivity"]
     sub = max(1, math.ceil(diff * dt * 4 / (dx * dx * 0.8))) if diff > 0 else 0
     diff_c = diff * dt / sub / (dx * dx) if sub else 0.0
-    words = struct.pack("<4I8f", n, meta["step"], meta["seed"], 1 if meta["lakes"] else 0, dx, meta["fill_drop_m"], dt,
+    c = meta.get("ice_coarsen", 4)
+    words = struct.pack("<4I8f2I2f", n, meta["step"], meta["seed"], 1 if meta["lakes"] else 0, dx, meta["fill_drop_m"], dt,
                         meta["erodibility"] * dt * kdt_scale, meta["area_exponent"],
-                        math.tan(math.radians(meta["critical_slope_deg"])), diff_c, 0.0)
+                        math.tan(math.radians(meta["critical_slope_deg"])), diff_c, 0.0,
+                        n // c, c, meta.get("ela_m", 2200.0), meta.get("glacial_erodibility", 1e-4) * dt)
     return words, sub
 
 
@@ -140,6 +144,12 @@ def setup(gpu, f, n):
     for name in ("Ok", "Ok2", "Lake", "Cnt", "Cnt2"):
         gpu.put(name, zu())
     gpu.put("Flag", np.zeros(4, np.uint32))
+    nc = (int(round(math.sqrt(n))) // 4) ** 2
+    for name in ("Bed", "Ice", "Ice2", "IceD", "IceU"):
+        gpu.put(name, np.zeros(nc, np.float32))
+    gpu.put("DMax", np.zeros(4, np.uint32))
+    for name in ("Slide", "IceF"):
+        gpu.put(name, z32())
     gpu.put("Uplift", f["uplift_rate"].astype(np.float32))
     gpu.put("Erod", f["erodibility"].astype(np.float32))
     gpu.put("Strength", f["strength"].astype(np.float32))
@@ -187,7 +197,7 @@ def do_limit(gpu, n, G, batch=1):
 
 
 def bake(gpu, meta, f, steps, batch):
-    """Time a river-phase bake: steps whole steps from the dump's start, kernels only, flags
+    """Time a bake: steps whole steps (river phase, or glacial with ice if the dump is glacial) from the dump's start, kernels only, flags
     read once per batch of passes. Returns seconds, per-step pass counts and final heights."""
     import time
     n = meta["size"] ** 2
@@ -195,8 +205,12 @@ def bake(gpu, meta, f, steps, batch):
     gpu.get("H", np.float32)  # Upload finished before the clock starts.
     log = []
     t0 = time.perf_counter()
+    glacial = meta["glacial"]
+    if glacial:
+        gpu.put("Ice", f["ice_start"].astype(np.float32))
+    nc = (meta["size"] // meta.get("ice_coarsen", 4)) ** 2
     for k in range(steps):
-        m = dict(meta, step=meta["step"] + k, lakes=False)
+        m = dict(meta, step=meta["step"] + k)
         G, sub = globals_for(m)
         gpu.run("UpliftCS", n, G)
         fc = do_fill(gpu, n, G, batch)
@@ -204,11 +218,36 @@ def bake(gpu, meta, f, steps, batch):
         gpu.run("LakeCS", n, G)
         ac = do_area(gpu, n, G)
         ic = do_incise(gpu, n, G, batch)
+        if glacial:
+            do_glacier(gpu, n, G, nc, meta["ice_iterations"] if k == 0 else 3000)
+            gpu.run("GlacierErodeCS", n, G)
         do_diffuse(gpu, n, G, sub)
         lc = do_limit(gpu, n, G, batch)
         log.append({"fill": fc["passes"], "area": ac["rounds"], "incision": ic["rounds"], "limit": lc["passes"]})
     h = gpu.get("H", np.float32)
     return time.perf_counter() - t0, log, h
+
+
+def do_glacier(gpu, n, G, nc, iterations, batch=64):
+    gpu.run("GlacierBedCS", nc, G)
+    done = 0
+    g = gpu.device.create_buffer_with_data(data=G, usage=wgpu.BufferUsage.UNIFORM)
+    while done < iterations:
+        k = min(batch, iterations - done)
+        enc = gpu.device.create_command_encoder()
+        for _ in range(k):
+            for entry, cells in (("GlacierResetCS", 1), ("GlacierDiffCS", nc), ("GlacierStepCS", nc)):
+                pipe, group = gpu._bind(entry, g)
+                cp = enc.begin_compute_pass()
+                cp.set_pipeline(pipe)
+                cp.set_bind_group(0, group)
+                cp.dispatch_workgroups(cells if entry == "GlacierResetCS" else (cells + GROUP - 1) // GROUP, 1, 1)
+                cp.end()
+                if entry == "GlacierStepCS":
+                    gpu.swap("Ice", "Ice2")
+        gpu.device.queue.submit([enc.finish()])
+        done += k
+    gpu.run("GlacierUpsampleCS", n, G)
 
 
 def maxdiff(a, b):
@@ -262,6 +301,19 @@ def main():
     planted, _ = incise(globals_for(meta, 1.01)[0])
     rep["planted_incision_m"] = planted
 
+    if meta["glacial"]:
+        nc = (meta["size"] // meta.get("ice_coarsen", 4)) ** 2
+        gpu.put("H", f32("incised")); gpu.put("Ice", f32("ice_start"))
+        do_glacier(gpu, n, G, nc, meta["ice_iterations"])
+        ice_ref = f["ice"]
+        rep["ice_m"] = maxdiff(gpu.get("IceF", np.float32), ice_ref)
+        rep["ice_rel"] = rep["ice_m"] / max(1.0, float(ice_ref.max()))
+        rep["slide_rel"] = maxdiff(gpu.get("Slide", np.float32), f["slide"]) / max(1.0, float(f["slide"].max()))
+        # Erosion alone, from the CPU's own sliding speed.
+        gpu.put("H", f32("incised")); gpu.put("W", f32("fill")); gpu.put("Slide", f32("slide"))
+        gpu.run("GlacierErodeCS", n, G)
+        rep["glacial_erosion_m"] = maxdiff(gpu.get("H", np.float32), f["glaciated"])
+        ok &= rep["ice_rel"] < 0.02 and rep["glacial_erosion_m"] < tol
     if not meta["glacial"]:
         gpu.put("H", f32("incised")); do_diffuse(gpu, n, G, sub)
         rep["diffusion_m"] = maxdiff(gpu.get("H", np.float32), f["diffused"])
