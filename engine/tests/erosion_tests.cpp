@@ -89,8 +89,10 @@ void deterministic() {
 void drains_everywhere() {
   const Result r = erode_region(small());
   const int n = r.size;
-  // Recompute a plain fill and measure how much it had to raise.
+  // Recompute a plain fill of the surface (bedrock plus lake water) and measure how much it
+  // had to raise.
   std::vector<double> z = r.height_m;
+  for (std::size_t i = 0; i < z.size(); ++i) z[i] += r.lake_m[i];
   // A plain priority flood without gradient.
   double raised = 0;
   {
@@ -173,6 +175,61 @@ void gullies_follow_slope() {
   check(jump < 6.0, "gully surface has no jumps between neighbouring cells");
 }
 
+
+// The GPU-shaped kernels (iterative fill, pointer-doubling area, pointer-jumping incision,
+// iterative slope limit) give the reference's terrain: equal to rounding over rivers and
+// glaciers, and the same relief statistics over a whole history. Planted: a 0.1% change in
+// erodibility must show up as a real difference, or the comparison proves nothing.
+void gpu_shaped_matches_reference() {
+  Params p = small();
+  p.fluvial_steps = 20;
+  p.glacial_steps = 2;
+  p.ela_m = 300.0;
+  Params q = p;
+  q.gpu_shaped = true;
+  const Result a = erode_region(p), b = erode_region(q);
+  auto max_diff = [](const std::vector<double>& x, const std::vector<double>& y) {
+    double d = 0;
+    for (std::size_t i = 0; i < x.size(); ++i) d = std::max(d, std::abs(x[i] - y[i]));
+    return d;
+  };
+  const double dh = max_diff(a.height_m, b.height_m), dl = max_diff(a.lake_m, b.lake_m);
+  Params planted = q;
+  planted.erodibility *= 1.001;
+  const double dp = max_diff(a.height_m, erode_region(planted).height_m);
+  const KernelCounts& k = b.kernels;
+  std::cout << "GPU-shaped vs reference: height " << dh << " m, lake " << dl << " m (planted 0.1% K: " << dp << " m); passes per step: fill <= "
+            << k.fill_max << ", area rounds <= " << k.area_rounds_max << ", incision rounds <= " << k.incision_rounds_max << ", slope <= " << k.slope_max
+            << '\n';
+  check(dh < 1e-6 && dl < 1e-6, "GPU-shaped kernels reproduce the reference terrain");
+  check(dp > 1e-3, "planted erodibility change is caught");
+  const int log_cells = static_cast<int>(std::ceil(std::log2(double(p.size) * p.size)));
+  check(k.area_rounds_max <= log_cells + 1 && k.incision_rounds_max <= log_cells + 1, "pointer jumping needs at most log2(cells) rounds");
+  check(k.fill_max > 0 && k.slope_max > 0, "pass counts are recorded");
+
+  // Whole history: statistics agree (cell values may part once a random receiver choice tips).
+  Params full = small(), full_gpu = small();
+  full_gpu.gpu_shaped = true;
+  const Result c = erode_region(full), d = erode_region(full_gpu);
+  const ReliefStats sc = relief_stats(c.height_m, c.size, c.spacing_m), sd = relief_stats(d.height_m, d.size, d.spacing_m);
+  std::cout << "whole run: slope " << sc.slope_mean_deg << " / " << sd.slope_mean_deg << " deg, flat " << sc.flat_share << " / " << sd.flat_share << '\n';
+  check(std::abs(sc.slope_mean_deg - sd.slope_mean_deg) < 0.5 && std::abs(sc.flat_share - sd.flat_share) < 0.03, "whole-run statistics agree");
+}
+
+// Glacier-dug basins become lakes (water over bedrock), no deeper than a few hundred metres.
+// Planted: with glacial_lakes off they fill with sediment, so the lake layer is empty.
+void glacial_lakes_are_bounded() {
+  Params p = small();
+  p.ela_m = 600.0;
+  const Result a = erode_region(p);
+  p.glacial_lakes = false;
+  const Result b = erode_region(p);
+  const double deepest = *std::max_element(a.lake_m.begin(), a.lake_m.end());
+  const double none = *std::max_element(b.lake_m.begin(), b.lake_m.end());
+  std::cout << "deepest glacial lake " << deepest << " m (sediment-filled: " << none << " m)\n";
+  check(deepest < 320.0, "glacial overdeepening stops near 300 m");
+  check(none == 0.0, "sediment-filled run reports no lakes");
+}
 }  // namespace
 
 int main() {
@@ -181,6 +238,8 @@ int main() {
   drains_everywhere();
   glaciers_carve_floors();
   gullies_follow_slope();
+  gpu_shaped_matches_reference();
+  glacial_lakes_are_bounded();
   if (failures == 0) std::cout << "erosion-api: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

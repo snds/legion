@@ -7,9 +7,12 @@
 // - uplift (spatially varied) raises the rock;
 // - rivers: stream-power incision E = K A^m S, solved implicitly (Braun & Willett 2013) along
 //   a drainage tree. Each step's receivers are chosen at random among downslope neighbours,
-//   weighted by slope (Fairfield & Leymarie 1991), so channels follow no grid direction;
-//   drainage area is routed to all downslope neighbours (Freeman 1991);
-// - closed depressions fill with sediment, sloping gently towards their outlet;
+//   weighted by slope (Fairfield & Leymarie 1991), so channels follow no grid direction, and
+//   drainage area follows the same receivers (one path per step; over many steps the random
+//   choice spreads flow as a multiple-flow rule would, and it parallelises exactly);
+// - closed depressions fill with sediment, sloping gently towards their outlet; in the
+//   glacial phase they stay lakes instead (water over the bedrock, reported separately), and
+//   ice stops deepening a basin about 300 m below its spill level;
 // - hillslopes: linear diffusion, then no slope steeper than a critical angle, spread over 16
 //   neighbours (8 neighbours draw octagonal cones and star-shaped pinch points);
 // - rock units: hard and soft blocks (Voronoi cells, km across) plus finer noise vary the
@@ -39,7 +42,7 @@ struct Params {
   double belt_width_m = 0.0;
   double belt_angle_deg = 30.0;
   double belt_floor = 0.25;
-  double erodibility = 1.2e-5;        // K, with area in m^2 (m^(1-2m)/yr).
+  double erodibility = 1.4e-5;        // K, with area in m^2 (m^(1-2m)/yr).
   double area_exponent = 0.45;        // m (n = 1).
   double critical_slope_deg = 38.0;
   double diffusivity_m2_per_yr = 0.15;
@@ -55,8 +58,24 @@ struct Params {
   double glacial_erodibility = 1e-4;  // Erosion per metre of sliding.
   int ice_coarsen = 4;                // Ice grid = size / ice_coarsen.
   double floor_drop_m = 0.5;          // Sediment fill: drop per cell towards the outlet.
+  // Glacial phase: closed basins stay lakes (a water layer over the bedrock, its surface the
+  // rivers' local base level) instead of filling flat with sediment.
+  bool glacial_lakes = true;
   // Testing switch: spread the slope limit over 8 neighbours instead of 16.
   int slope_neighbours = 16;
+  // GPU-shaped kernels (the CPU mirror of the GPU bake): every step is a per-cell pass, run
+  // to a fixed point or by pointer jumping, with no sorting, queues or sequential tree walks.
+  // Basin fill = Planchon-Darboux iteration warm-started from the cells already draining;
+  // drainage = single receiver (the stochastic one), area summed by pointer doubling in
+  // integer cell counts; river incision = the implicit solve as affine maps composed by
+  // pointer jumping (Jain et al. 2024); slope limit = iteration to the same fixed point.
+  bool gpu_shaped = false;
+};
+
+// Passes the GPU-shaped kernels needed (per step: the largest; totals over the run).
+struct KernelCounts {
+  int fill_max = 0, area_rounds_max = 0, incision_rounds_max = 0, slope_max = 0;
+  long long fill_total = 0, fill_jump_total = 0, area_rounds_total = 0, incision_rounds_total = 0, slope_total = 0;
 };
 
 struct Result {
@@ -65,7 +84,9 @@ struct Result {
   std::vector<double> height_m;    // Row-major, size * size.
   std::vector<double> drainage_m2; // Upslope area at the last step.
   std::vector<double> ice_m;       // Ice thickness at the end of the glacial phase.
+  std::vector<double> lake_m;      // Lake depth over the final bedrock (glacial_lakes).
   double fluvial_seconds = 0.0, glacial_seconds = 0.0;
+  KernelCounts kernels;  // gpu_shaped runs only.
 };
 
 [[nodiscard]] Result erode_region(const Params& params);

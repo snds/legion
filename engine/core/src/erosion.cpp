@@ -48,51 +48,49 @@ struct Grid {
   [[nodiscard]] double step(int k) const { return (k & 1) ? dx * std::numbers::sqrt2 : dx; }
 };
 
-// Priority flood from the edges (Barnes et al. 2014 with a gradient): every closed depression
-// is raised to drain, sloping down by drop_m per cell towards its outlet.
+// Depression fill, lowest first from the edges (a Dijkstra form of Barnes et al. 2014): a
+// cell keeps its height if it is above its lowest neighbour's fill; otherwise it sits drop_m
+// per cell (times the step length) above the neighbour that gives the lowest such level. This
+// is the same surface the GPU's iterative fill converges to, to the bit.
 void fill_depressions(const Grid& g, std::vector<double>& z, double drop_m) {
   using Item = std::pair<double, int>;
   std::priority_queue<Item, std::vector<Item>, std::greater<Item>> q;  // Ties: lower index first.
-  std::vector<char> done(z.size(), 0);
-  for (int i = 0; i < static_cast<int>(z.size()); ++i)
-    if (g.edge(i)) { q.push({z[i], i}); done[i] = 1; }
+  const int n = static_cast<int>(z.size());
+  std::vector<char> state(n, 0);  // 0 unseen, 1 queued, 2 final.
+  std::vector<double> best(n, 1e300);
+  std::vector<char> kept(n, 0);
+  for (int i = 0; i < n; ++i)
+    if (g.edge(i)) { q.push({z[i], i}); state[i] = 1; best[i] = z[i]; }
   while (!q.empty()) {
     const auto [zi, i] = q.top();
     q.pop();
+    if (state[i] == 2 || zi != best[i]) continue;
+    state[i] = 2;
+    z[i] = zi;
     const int x = i % g.n, y = i / g.n;
     for (int k = 0; k < 8; ++k) {
       const int xx = x + kOX[k], yy = y + kOY[k];
       if (xx < 0 || yy < 0 || xx >= g.n || yy >= g.n) continue;
       const int j = g.id(xx, yy);
-      if (done[j]) continue;
-      done[j] = 1;
-      const double rise = drop_m * ((k & 1) ? std::numbers::sqrt2 : 1.0);
-      if (z[j] <= zi) z[j] = zi + rise;
-      q.push({z[j], j});
+      if (state[j] == 2 || g.edge(j)) continue;
+      if (state[j] == 0) {
+        // First (so lowest) neighbour to finish: it decides whether j is flooded.
+        state[j] = 1;
+        if (z[j] > zi) {
+          kept[j] = 1;
+          best[j] = z[j];
+          q.push({z[j], j});
+          continue;
+        }
+      } else if (kept[j]) {
+        continue;
+      }
+      const double cand = zi + drop_m * ((k & 1) ? std::numbers::sqrt2 : 1.0);
+      if (cand < best[j]) {
+        best[j] = cand;
+        q.push({cand, j});
+      }
     }
-  }
-}
-
-// Multiple-flow drainage area on a surface with no closed depressions, highest cells first.
-void route_area(const Grid& g, const std::vector<double>& z, const std::vector<double>& source, const std::vector<int>& order,
-                const std::vector<int>& fallback, std::vector<double>& area, double slope_power) {
-  area = source;
-  for (const int i : order) {
-    if (g.edge(i) || area[i] <= 0) continue;
-    const int x = i % g.n, y = i / g.n;
-    double w[8], sum = 0;
-    for (int k = 0; k < 8; ++k) {
-      const int j = g.id(x + kOX[k], y + kOY[k]);
-      const double s = (z[i] - z[j]) / g.step(k);
-      w[k] = s > 0 ? std::pow(s, slope_power) * ((k & 1) ? std::numbers::sqrt2 / 2 : 1.0) : 0.0;
-      sum += w[k];
-    }
-    if (sum <= 0) {
-      area[fallback[i]] += area[i];
-      continue;
-    }
-    for (int k = 0; k < 8; ++k)
-      if (w[k] > 0) area[g.id(x + kOX[k], y + kOY[k])] += area[i] * w[k] / sum;
   }
 }
 
@@ -168,6 +166,189 @@ struct Glacier {
         slide_fine[g.id(x, y)] = lerp(slide);
         thick_fine[g.id(x, y)] = lerp(thickness);
       }
+  }
+};
+
+
+// The GPU-shaped kernels. Each loop body reads only the previous buffer (Jacobi), so every
+// cell can run as one GPU thread per pass; the CPU skips cells that cannot change, which does
+// not change the result.
+struct Kernels {
+  const Grid& g;
+  int n;
+  std::vector<int> anc, anc2, active;
+  std::vector<char> ok, ok2;
+  std::vector<double> w, w2, al, al2, be, be2;
+  std::vector<std::int64_t> cnt, cnt2;
+  KernelCounts counts;
+
+  explicit Kernels(const Grid& grid) : g(grid), n(grid.n * grid.n), anc(n), anc2(n), ok(n), ok2(n) {}
+
+  // Basin fill: the lowest surface >= h in which every interior cell is above some neighbour,
+  // and a flooded cell sits drop_m per cell above its lowest neighbour.
+  void fill(const std::vector<double>& h, std::vector<double>& out, double drop_m) {
+    // Warm start: a cell on a strictly descending path to the edge is already final; every
+    // other cell starts high and comes down (Planchon & Darboux 2001): W(c) = h(c) if some
+    // neighbour is lower than h(c), else the lowest neighbour plus drop, never rising.
+    anc.assign(n, -1);
+    ok.assign(n, 1);
+    for (int i = 0; i < n; ++i) {
+      if (g.edge(i)) continue;
+      const int x = i % g.n, y = i / g.n;
+      int r = -1;
+      double low = h[i];
+      for (int k = 0; k < 8; ++k) {
+        const int j = g.id(x + kOX[k], y + kOY[k]);
+        if (h[j] < low) { low = h[j]; r = j; }
+      }
+      anc[i] = r;
+      ok[i] = r >= 0;
+    }
+    counts.fill_jump_total += jump_and();
+    w.resize(n);
+    active.clear();
+    for (int i = 0; i < n; ++i) {
+      w[i] = ok[i] ? h[i] : 1e30;
+      if (!ok[i]) active.push_back(i);
+    }
+    w2 = w;
+    int passes = 0;
+    for (bool changed = !active.empty(); changed; ++passes) {
+      changed = false;
+      for (const int i : active) {
+        const int x = i % g.n, y = i / g.n;
+        double low = 1e300, best = 1e300;
+        for (int k = 0; k < 8; ++k) {
+          const double wj = w[g.id(x + kOX[k], y + kOY[k])];
+          low = std::min(low, wj);
+          best = std::min(best, wj + drop_m * ((k & 1) ? std::numbers::sqrt2 : 1.0));
+        }
+        const double target = h[i] > low ? h[i] : best;
+        if (target < w[i]) { w2[i] = target; changed = true; }
+      }
+      for (const int i : active) w[i] = w2[i];
+    }
+    counts.fill_max = std::max(counts.fill_max, passes);
+    counts.fill_total += passes;
+    out = w;
+  }
+
+  // ok[i] &= ok[every cell on i's path]; anc = next cell (-1 = path ends). Returns rounds.
+  int jump_and() {
+    int rounds = 0;
+    for (bool any = true; any; ++rounds) {
+      any = false;
+      for (int i = 0; i < n; ++i) {
+        const int a = anc[i];
+        if (a < 0) { anc2[i] = -1; ok2[i] = ok[i]; continue; }
+        ok2[i] = ok[i] && ok[a];
+        anc2[i] = anc[a];
+        any = any || anc2[i] >= 0;
+      }
+      anc.swap(anc2);
+      ok.swap(ok2);
+    }
+    return rounds;
+  }
+
+  // Single-receiver drainage area by pointer doubling: after round k each cell holds the
+  // cells within 2^k steps upstream. Integer counts, so the order of the sums cannot matter.
+  void area(const std::vector<int>& receiver, std::vector<double>& out) {
+    cnt.assign(n, 1);
+    cnt2.resize(n);
+    for (int i = 0; i < n; ++i) anc[i] = receiver[i] != i ? receiver[i] : -1;
+    int rounds = 0;
+    for (bool any = true; any; ++rounds) {
+      any = false;
+      cnt2 = cnt;
+      for (int d = 0; d < n; ++d)
+        if (anc[d] >= 0) cnt2[anc[d]] += cnt[d];  // GPU: integer atomic add.
+      for (int d = 0; d < n; ++d) {
+        anc2[d] = anc[d] >= 0 ? anc[anc[d]] : -1;
+        any = any || anc2[d] >= 0;
+      }
+      anc.swap(anc2);
+      cnt.swap(cnt2);
+    }
+    counts.area_rounds_max = std::max(counts.area_rounds_max, rounds);
+    counts.area_rounds_total += rounds;
+    out.resize(n);
+    for (int i = 0; i < n; ++i) out[i] = double(cnt[i]) * g.dx * g.dx;
+  }
+
+
+  // A lake cell (lake[i]) is a local base level at its water surface: not cut, and the end of
+  // the maps that flow into it.
+  void incise(std::vector<double>& h, const std::vector<int>& receiver, const std::vector<double>& f, const std::vector<double>& water,
+              const std::vector<char>& lake) {
+    al.resize(n); be.resize(n); al2.resize(n); be2.resize(n);
+    for (int i = 0; i < n; ++i) {
+      if (lake[i]) { al[i] = 0; be[i] = water[i]; anc[i] = -1; continue; }
+      if (receiver[i] == i) { al[i] = 0; be[i] = h[i]; anc[i] = -1; continue; }
+      al[i] = f[i] / (1 + f[i]);
+      be[i] = h[i] / (1 + f[i]);
+      anc[i] = receiver[i];
+    }
+    int rounds = 0;
+    for (bool any = true; any; ++rounds) {
+      any = false;
+      for (int c = 0; c < n; ++c) {
+        const int a = anc[c];
+        if (a < 0) { al2[c] = al[c]; be2[c] = be[c]; anc2[c] = -1; continue; }
+        al2[c] = al[c] * al[a];
+        be2[c] = al[c] * be[a] + be[c];
+        anc2[c] = anc[a];
+        any = any || anc2[c] >= 0;
+      }
+      anc.swap(anc2); al.swap(al2); be.swap(be2);
+    }
+    counts.incision_rounds_max = std::max(counts.incision_rounds_max, rounds);
+    counts.incision_rounds_total += rounds;
+    // No cell cut below its receiver (one local pass).
+    for (int i = 0; i < n; ++i)
+      if (!lake[i]) h[i] = std::max(be[i], receiver[i] != i ? be[receiver[i]] : be[i]);
+  }
+
+  // Slope limit by iteration: z_j = min(z_j, z_i + cap_j d_ij), the same fixed point as the
+  // lowest-first queue. Only cells next to a change are revisited.
+  void limit(std::vector<double>& z, double critical, const std::vector<double>& strength, int neighbours) {
+    static constexpr int KX[16] = {1, 1, 0, -1, -1, -1, 0, 1, 2, 1, -1, -2, -2, -1, 1, 2};
+    static constexpr int KY[16] = {0, 1, 1, 1, 0, -1, -1, -1, 1, 2, 2, 1, -1, -2, -2, -1};
+    static const double KD[16] = {1, std::numbers::sqrt2, 1, std::numbers::sqrt2, 1, std::numbers::sqrt2, 1, std::numbers::sqrt2,
+                                  std::sqrt(5.0), std::sqrt(5.0), std::sqrt(5.0), std::sqrt(5.0), std::sqrt(5.0), std::sqrt(5.0), std::sqrt(5.0), std::sqrt(5.0)};
+    const int count = neighbours >= 16 ? 16 : 8;
+    std::vector<char> mark(n, 1), next_mark(n, 0);
+    w2 = z;
+    int passes = 0;
+    for (bool changed = true; changed; ++passes) {
+      changed = false;
+      std::fill(next_mark.begin(), next_mark.end(), 0);
+      for (int j = 0; j < n; ++j) {
+        if (!mark[j]) continue;
+        const int x = j % g.n, y = j / g.n;
+        double m = z[j];
+        const double cap = critical * strength[j] * g.dx;
+        for (int k = 0; k < count; ++k) {
+          const int xx = x + KX[k], yy = y + KY[k];
+          if (xx < 0 || yy < 0 || xx >= g.n || yy >= g.n) continue;
+          m = std::min(m, z[yy * g.n + xx] + cap * KD[k]);
+        }
+        if (m < z[j]) {
+          w2[j] = m;
+          changed = true;
+          for (int k = 0; k < count; ++k) {
+            const int xx = x + KX[k], yy = y + KY[k];
+            if (xx >= 0 && yy >= 0 && xx < g.n && yy < g.n) next_mark[yy * g.n + xx] = 1;
+          }
+          next_mark[j] = 1;
+        }
+      }
+      for (int j = 0; j < n; ++j)
+        if (mark[j]) z[j] = w2[j];
+      mark.swap(next_mark);
+    }
+    counts.slope_max = std::max(counts.slope_max, passes);
+    counts.slope_total += passes;
   }
 };
 
@@ -257,12 +438,14 @@ Result erode_region(const Params& p) {
     }
 
   const double critical = std::tan(p.critical_slope_deg * std::numbers::pi / 180.0);
-  std::vector<double> fill(n), area(n), cell_area(n, g.dx * g.dx), slide(n, 0.0), thick(n, 0.0), next(n);
-  std::vector<int> receiver(n), order(n), stack;
+  std::vector<double> fill(n), area(n), slide(n, 0.0), thick(n, 0.0), next(n);
+  std::vector<int> receiver(n), stack, pending;
+  std::vector<char> lake(n, 0);
   std::vector<double> rdist(n);
   std::vector<int> donor_start(n + 1), donors(n);
   stack.reserve(n);
   r.ice_m.assign(n, 0.0);
+  Kernels kern(g);
   Glacier ice;
   ice.c = std::max(1, p.ice_coarsen);
 
@@ -275,8 +458,16 @@ Result erode_region(const Params& p) {
       r.fluvial_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
       t0 = std::chrono::steady_clock::now();
     }
-    fill = h;
-    fill_depressions(g, fill, glacial ? p.floor_drop_m : 1e-4);
+    // Uplift first (edges stay at base level), so the fill sees it: uneven uplift on a
+    // sediment floor then makes no new pits for the river solve.
+    for (int i = 0; i < n; ++i)
+      if (!g.edge(i)) h[i] += uplift[i] * dt;
+    if (p.gpu_shaped) {
+      kern.fill(h, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : 1e-4);
+    } else {
+      fill = h;
+      fill_depressions(g, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : 1e-4);
+    }
     // Receivers: a downslope neighbour chosen by slope^2, fresh each step.
     for (int i = 0; i < n; ++i) {
       receiver[i] = i;
@@ -299,47 +490,63 @@ Result erode_region(const Params& p) {
         if (pick <= 0) break;
       }
     }
-    // Drainage tree order (base level first), via a donor list.
-    std::fill(donor_start.begin(), donor_start.end(), 0);
-    for (int i = 0; i < n; ++i)
-      if (receiver[i] != i) ++donor_start[receiver[i] + 1];
-    for (int i = 0; i < n; ++i) donor_start[i + 1] += donor_start[i];
-    {
-      std::vector<int> cursor(donor_start.begin(), donor_start.end() - 1);
-      for (int i = 0; i < n; ++i)
-        if (receiver[i] != i) donors[cursor[receiver[i]]++] = i;
-    }
-    stack.clear();
-    std::vector<int> pending;
+    // Depressions: filled with sediment, or (glacial phase, glacial_lakes) left as lakes, a
+    // water layer whose surface is the local base level.
+    const bool lakes = glacial && p.glacial_lakes;
     for (int i = 0; i < n; ++i) {
-      if (receiver[i] != i) continue;
-      pending.push_back(i);
-      while (!pending.empty()) {
-        const int c = pending.back();
-        pending.pop_back();
-        stack.push_back(c);
-        for (int d = donor_start[c]; d < donor_start[c + 1]; ++d) pending.push_back(donors[d]);
-      }
+      lake[i] = lakes && fill[i] > h[i];
+      if (!lakes) h[i] = std::max(h[i], fill[i]);
     }
-    // Multiple-flow area, highest first (ties by index).
-    for (int i = 0; i < n; ++i) order[i] = i;
-    std::sort(order.begin(), order.end(), [&](int a, int b) { return fill[a] != fill[b] ? fill[a] > fill[b] : a < b; });
-    route_area(g, fill, cell_area, order, receiver, area, 1.1);
-    // Uplift onto the sediment-filled surface (edges stay at base level).
-    for (int i = 0; i < n; ++i) h[i] = std::max(h[i], fill[i]) + (g.edge(i) ? 0.0 : uplift[i] * dt);
-    // Implicit stream power along the tree.
-    for (const int i : stack) {
-      const int rc = receiver[i];
-      if (rc == i) continue;
-      const double f = p.erodibility * erod[i] * dt * std::pow(area[i], p.area_exponent) / rdist[i];
-      h[i] = std::max((h[i] + f * h[rc]) / (1 + f), h[rc]);
+    if (p.gpu_shaped) {
+      kern.area(receiver, area);
+      for (int i = 0; i < n; ++i)
+        next[i] = receiver[i] == i ? 0.0 : p.erodibility * erod[i] * dt * std::pow(area[i], p.area_exponent) / rdist[i];
+      kern.incise(h, receiver, next, fill, lake);
+    } else {
+      // Drainage tree order (base level first), via a donor list.
+      std::fill(donor_start.begin(), donor_start.end(), 0);
+      for (int i = 0; i < n; ++i)
+        if (receiver[i] != i) ++donor_start[receiver[i] + 1];
+      for (int i = 0; i < n; ++i) donor_start[i + 1] += donor_start[i];
+      {
+        std::vector<int> cursor(donor_start.begin(), donor_start.end() - 1);
+        for (int i = 0; i < n; ++i)
+          if (receiver[i] != i) donors[cursor[receiver[i]]++] = i;
+      }
+      stack.clear();
+      for (int i = 0; i < n; ++i) {
+        if (receiver[i] != i) continue;
+        pending.push_back(i);
+        while (!pending.empty()) {
+          const int c = pending.back();
+          pending.pop_back();
+          stack.push_back(c);
+          for (int d = donor_start[c]; d < donor_start[c + 1]; ++d) pending.push_back(donors[d]);
+        }
+      }
+      // Single-receiver drainage area, upstream first.
+      std::fill(area.begin(), area.end(), g.dx * g.dx);
+      for (auto it = stack.rbegin(); it != stack.rend(); ++it)
+        if (receiver[*it] != *it) area[receiver[*it]] += area[*it];
+      // Implicit stream power along the tree.
+      for (const int i : stack) {
+        const int rc = receiver[i];
+        if (rc == i || lake[i]) continue;
+        const double f = p.erodibility * erod[i] * dt * std::pow(area[i], p.area_exponent) / rdist[i];
+        const double base = lake[rc] ? fill[rc] : h[rc];
+        h[i] = std::max((h[i] + f * base) / (1 + f), base);
+      }
     }
     // Glaciers.
     if (glacial) {
       ice.run(g, h, p.ela_m, s == p.fluvial_steps ? 20000 : 3000, slide, thick);
       for (int i = 0; i < n; ++i) {
         if (g.edge(i)) continue;
-        h[i] -= std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt);  // At most 6 mm/yr.
+        // At most 6 mm/yr, fading to nothing 300 m below the basin's spill level: the adverse
+        // slope out of an overdeepening stops the ice eroding (Alley et al. 2003), so glacial
+        // lakes reach a few hundred metres, as in the Alps.
+        const double depth = std::max(0.0, fill[i] - h[i]);
+        h[i] -= std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt) * std::max(0.0, 1.0 - depth / 300.0);
       }
       r.ice_m = thick;
     }
@@ -357,7 +564,16 @@ Result erode_region(const Params& p) {
         h.swap(next);
       }
     }
-    limit_slopes(h, g.n, g.dx, critical, strength, p.slope_neighbours);
+    if (p.gpu_shaped) kern.limit(h, critical, strength, p.slope_neighbours);
+    else limit_slopes(h, g.n, g.dx, critical, strength, p.slope_neighbours);
+  }
+  r.kernels = kern.counts;
+  // Lake depth over the final bedrock (glacial lakes only).
+  r.lake_m.assign(n, 0.0);
+  if (p.glacial_lakes && p.glacial_steps > 0) {
+    if (p.gpu_shaped) kern.fill(h, fill, 1e-4);
+    else { fill = h; fill_depressions(g, fill, 1e-4); }
+    for (int i = 0; i < n; ++i) r.lake_m[i] = fill[i] - h[i];
   }
   const double tail = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   (p.glacial_steps > 0 ? r.glacial_seconds : r.fluvial_seconds) = tail;

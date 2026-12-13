@@ -1,7 +1,7 @@
 // planet-erode: runs the regional erosion model (rivers, glaciers, slope collapse, rock units)
 // and writes the heights, a hillshade and relief measures for comparison with real terrain.
 //   planet-erode --out DIR [--size 1024] [--spacing 53] [--seed 1] [--glacial-steps 30]
-//                [--ela 2200] [--gullies 1] [--window 256]
+//                [--ela 2200] [--gullies 1] [--window 256] [--belt 0] [--gpu-shaped 0]
 // Outputs: height.f64 (row-major doubles), ice.f64, hillshade.pgm, stats.json.
 #include "planet/erosion.hpp"
 
@@ -54,6 +54,9 @@ int main(int argc, char** argv) {
     else if (k == "--uplift") p.uplift_m_per_yr = std::stod(v);
     else if (k == "--gullies") gullies = v != "0";
     else if (k == "--window") window = std::stoi(v);
+    else if (k == "--gpu-shaped") p.gpu_shaped = v != "0";
+    else if (k == "--lakes") p.glacial_lakes = v != "0";
+    else if (k == "--erodibility") p.erodibility = std::stod(v);
   }
   std::filesystem::create_directories(out);
   Result r = erode_region(p);
@@ -62,6 +65,7 @@ int main(int argc, char** argv) {
   const ReliefStats st = relief_stats(r.height_m, r.size, r.spacing_m, window);
   write_doubles(out / "height.f64", r.height_m);
   write_doubles(out / "ice.f64", r.ice_m);
+  write_doubles(out / "lake.f64", r.lake_m);
   write_hillshade(out / "hillshade.pgm", r.height_m, r.size, r.spacing_m);
   std::ofstream js(out / "stats.json");
   auto put = [&](const char* name, const ReliefStats& s) {
@@ -69,7 +73,13 @@ int main(int argc, char** argv) {
        << ",\"flat_share\":" << s.flat_share << ",\"steep_share\":" << s.steep_share << ",\"hypsometric_integral\":" << s.hypsometric_integral << '}';
   };
   js << "{\"size\":" << r.size << ",\"spacing_m\":" << r.spacing_m << ",\"seed\":" << p.seed << ",\"window\":" << window << ",\"fluvial_s\":" << r.fluvial_seconds
-     << ",\"glacial_s\":" << r.glacial_seconds << ',';
+     << ",\"glacial_s\":" << r.glacial_seconds << ",\"gpu_shaped\":" << (p.gpu_shaped ? "true" : "false");
+  const KernelCounts& kc = r.kernels;
+  if (p.gpu_shaped)
+    js << ",\"kernels\":{\"fill_max\":" << kc.fill_max << ",\"fill_total\":" << kc.fill_total << ",\"area_rounds_max\":" << kc.area_rounds_max
+       << ",\"area_rounds_total\":" << kc.area_rounds_total << ",\"incision_rounds_max\":" << kc.incision_rounds_max
+       << ",\"incision_rounds_total\":" << kc.incision_rounds_total << ",\"slope_max\":" << kc.slope_max << ",\"slope_total\":" << kc.slope_total << '}';
+  js << ',';
   put("simulated", before);
   js << ',';
   put("with_gullies", st);
