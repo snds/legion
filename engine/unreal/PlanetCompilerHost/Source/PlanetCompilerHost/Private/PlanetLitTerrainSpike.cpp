@@ -126,7 +126,39 @@ void RunSpike(const TArray<FString>& Args)
     try { M = std::make_unique<Master>(read_master(TCHAR_TO_UTF8(*Args[0]))); }
     catch (const std::exception& E) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read master: %s"), UTF8_TO_TCHAR(E.what())); return; }
     Detail D(*M);
-    D.mountains = true;  // Mountain landforms (experiment) where the master records orogeny.
+    // Option region=<height.f64> [regionspacing=<m>, default 53]: a square eroded region from
+    // planet-erode (rivers, glaciers, rock units, gullies), centred on the patch and added to
+    // the master's surface. Its edges are at base level (0 m), so it meets the surrounding
+    // terrain without a step.
+    TArray<double> Region;
+    int32 RegionSize = 0;
+    double RegionSpacing = 53.0;
+    for (const FString& A : Args)
+    {
+        if (A.StartsWith(TEXT("region=")))
+        {
+            TArray<uint8> Bytes;
+            if (FFileHelper::LoadFileToArray(Bytes, *A.Mid(7)) && Bytes.Num() % 8 == 0)
+            {
+                const int32 Count = Bytes.Num() / 8;
+                RegionSize = FMath::RoundToInt(FMath::Sqrt(double(Count)));
+                if (RegionSize * RegionSize == Count) { Region.SetNumUninitialized(Count); FMemory::Memcpy(Region.GetData(), Bytes.GetData(), Bytes.Num()); }
+                else RegionSize = 0;
+            }
+            if (RegionSize == 0) UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read region %s"), *A.Mid(7));
+        }
+        if (A.StartsWith(TEXT("regionspacing="))) RegionSpacing = FCString::Atod(*A.Mid(14));
+    }
+    // Bilinear sample at local metres (x east, y north) from the patch centre.
+    auto RegionAt = [&](double XM, double YM) -> double {
+        if (RegionSize < 2) return 0.0;
+        const double Fx = XM / RegionSpacing + 0.5 * (RegionSize - 1), Fy = -YM / RegionSpacing + 0.5 * (RegionSize - 1);  // Row 0 is north.
+        if (Fx < 0 || Fy < 0 || Fx > RegionSize - 1 || Fy > RegionSize - 1) return 0.0;
+        const int32 Ix = FMath::Min(int32(Fx), RegionSize - 2), Iy = FMath::Min(int32(Fy), RegionSize - 2);
+        const double Tx = Fx - Ix, Ty = Fy - Iy;
+        auto V = [&](int32 X, int32 Y) { return Region[Y * RegionSize + X]; };
+        return (1 - Ty) * ((1 - Tx) * V(Ix, Iy) + Tx * V(Ix + 1, Iy)) + Ty * ((1 - Tx) * V(Ix, Iy + 1) + Tx * V(Ix + 1, Iy + 1));
+    };
     const double R = M->radius_m;
 
     // Target direction: given, or the highest land vertex with ocean within 12 vertices.
@@ -254,8 +286,10 @@ void RunSpike(const TArray<FString>& Args)
                     const double Wl = L.liquid_level_m[Idx] - (1.0 - L.wet[Idx]) * 150.0;
                     // Water is drawn as its surface where it lies above the ground (a stand-in
                     // until the liquids layer renders as its own surface).
-                    const double H = (L.wet[Idx] > 0.0f && Wl > L.surface_m[Idx]) ? Wl : L.surface_m[Idx];
-                    Height[Idx] = L.surface_m[Idx]; Water[Idx] = Wl; Wet[Idx] = L.wet[Idx];
+                    const FVector3d Flat = Local(Dir * R) / 100.0;  // Metres east/north of the patch centre.
+                    const double Ground = L.surface_m[Idx] + RegionAt(Flat.X, Flat.Y);
+                    const double H = (L.wet[Idx] > 0.0f && Wl > Ground) ? Wl : Ground;
+                    Height[Idx] = Ground; Water[Idx] = Wl; Wet[Idx] = L.wet[Idx];
                     Pos[Idx] = Local(Dir * (R + H));
                     Mesh.AppendVertex(Pos[Idx]);
                     if (H > PeakM) { PeakM = H; PeakLocal = Pos[Idx]; }

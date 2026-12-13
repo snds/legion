@@ -454,68 +454,8 @@ void gpu_master_sampling(const Fixture& fx) {
 }
 }  // namespace
 
-// Mountain landforms (experiment): continuous in space and across levels, zero where there is
-// no orogeny, and in the range of real ranges' relief and slopes on a 13 km patch at 53 m.
-void mountains() {
-  const double R = 6.371e6;
-  const Vec3 u0 = normalize({0.3, 0.8, 0.52});
-  const Vec3 t1 = normalize(cross(u0, {0, 0, 1}));
-  const Vec3 t2 = cross(u0, t1);
-  check(world::mountain_height(u0, 0.0, R, 50.0, 7) == 0.0, "no orogeny, no mountains");
-  // Continuity: the largest jump between neighbours shrinks with the step (no creases or seams).
-  // Start on a slope (valley floors are flat by design and would pass trivially).
-  Vec3 start = u0;
-  for (int k = 0; k < 200; ++k) {
-    const Vec3 c = along(u0, t2, k * 700.0 / R);
-    if (std::abs(world::mountain_height(c, 2000.0, R, 10.0, 7) - world::mountain_height(along(c, t1, 50.0 / R), 2000.0, R, 10.0, 7)) > 10.0) { start = c; break; }
-  }
-  auto worst_jump = [&](double step_m) {
-    double worst = 0.0;
-    for (int k = 0; k < 4000; ++k) {
-      const Vec3 a = along(start, t1, (k * step_m) / R), b = along(start, t1, ((k + 1) * step_m) / R);
-      worst = std::max(worst, std::abs(world::mountain_height(a, 2000.0, R, 10.0, 7) - world::mountain_height(b, 2000.0, R, 10.0, 7)));
-    }
-    return worst;
-  };
-  const double coarse = worst_jump(1.0), fine = worst_jump(0.125);
-  check(coarse > 0.05, "the continuity walk crosses real slopes");
-  std::cout << "mountains: worst jump " << coarse << " m per 1 m step, " << fine << " m per 0.125 m step\n";
-  check(fine < 0.3 * coarse, "mountain height is continuous: jumps shrink with the step");
-  // Across levels: the last octave fades in, so a 1% finer spacing changes heights by little.
-  double level_jump = 0.0;
-  for (int k = 0; k < 400; ++k) {
-    const Vec3 p = along(along(u0, t1, (k * 37.0) / R), t2, (k * 11.0) / R);
-    level_jump = std::max(level_jump, std::abs(world::mountain_height(p, 2000.0, R, 50.0, 7) - world::mountain_height(p, 2000.0, R, 49.5, 7)));
-  }
-  check(level_jump < 2.0, "mountain detail grows continuously with level (no pops)");
-  // Real-range statistics (Alps, Himalaya: relief 2.9 to 4.4 km, mean slope 25 to 28 degrees),
-  // averaged over six 13 km patches, since one patch can sit on a valley floor.
-  const int n = 128;
-  const double sp = 106.0;
-  double lo = 0.0, hi = 0.0, slope = 0.0;
-  for (int patch = 0; patch < 6; ++patch) {
-    const Vec3 c = normalize({std::cos(patch * 1.1), std::sin(patch * 1.1), 0.3 * patch - 0.8});
-    const Vec3 a1 = normalize(cross(c, {0, 0, 1})), a2 = cross(c, a1);
-    std::vector<double> h(n * n);
-    for (int y = 0; y < n; ++y)
-      for (int x = 0; x < n; ++x) h[y * n + x] = world::mountain_height(along(along(c, a1, (x - n / 2) * sp / R), a2, (y - n / 2) * sp / R), 4000.0, R, sp, 7);
-    double plo = 1e9, phi = -1e9, ps = 0.0;
-    for (int y = 1; y < n - 1; ++y)
-      for (int x = 1; x < n - 1; ++x) {
-        const double gx = (h[y * n + x + 1] - h[y * n + x - 1]) / (2 * sp), gy = (h[(y + 1) * n + x] - h[(y - 1) * n + x]) / (2 * sp);
-        ps += std::atan(std::hypot(gx, gy)) * 180.0 / std::numbers::pi;
-      }
-    for (double v : h) { plo = std::min(plo, v); phi = std::max(phi, v); }
-    lo += plo / 6.0; hi += phi / 6.0; slope += ps / double((n - 2) * (n - 2)) / 6.0;
-  }
-  std::cout << "mountains: mean patch relief " << hi - lo << " m, mean slope " << slope << " deg\n";
-  check(hi - lo > 1500.0 && hi - lo < 7000.0, "mountain relief is in the range of real ranges");
-  check(slope > 15.0 && slope < 35.0, "mountain slopes are in the range of real ranges");
-}
-
 int main() {
   lattice();
-  mountains();
   const Fixture fx;
   master_layers(fx);
   round_trip(fx);

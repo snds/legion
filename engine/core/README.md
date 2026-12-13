@@ -115,6 +115,12 @@ The tool writes `planet.lwm`, equirectangular layer maps, a blended descent and 
 
 Paths: `descent` (3,000 km to 2 m), `low_flight` (300 m at 1 km/s), `rapid_turns` (50 m, 360°/s, reversing), `teleport` (unannounced jump to the far side; also run as `teleport_announced`, the same jump with a `JumpHint` two seconds ahead), `ground_walk` (1.8 m at 5 m/s). With a master, paths follow the local ground. `tile-stream-api` checks the quadtree, the horizon bound (a planted flat bound hides an 8 km peak 250 km away), budget, capacity and holes, and that each planted defect (no ring, no look-ahead, starved capacity, nearest-first order) is caught.
 
-## Mountain landform (experiment)
+## Regional erosion (experiment)
 
-`mountain_height` adds close-range relief where the master records orogeny: a soft-ridged fractal base (24 km down to a few km) plus erosion-style gully octaves that follow the local slope and halve in width down to four vertex spacings. It is an original implementation of the idea behind slope-steered erosion filters; no third-party code is used. `Detail::mountains` (off by default) adds it to `surface_m`, scaled by orogeny and distance inland. CPU only for now: the float mirror and GPU kernels do not carry it yet. `world-master-api` checks zero amplitude, continuity on slopes, level changes under 2 m, and relief (1.5–7 km) and slope (15–35°) ranges at 106 m spacing.
+`planet/erosion.hpp` shapes a mountain region over geological time so close-range relief has a real drainage network: rivers cut a branching valley tree (implicit stream power, Braun & Willett 2013, with slope-weighted random receivers so channels follow no grid direction), closed basins fill with gently sloping sediment, slopes diffuse and are capped at a critical angle over 16 neighbours (8 neighbours drew octagonal cones and star-shaped pinch points), hard and soft rock units stand up as massifs or wear into valleys, and shallow-ice glaciers (Glen's law plus sliding, on a 4× coarser grid) widen the main valleys into flat-floored troughs. `add_gullies` adds slope-steered gullies finer than the grid. Runs are identical on every platform (hashed randomness, index tie-breaks).
+
+```sh
+./build/core-release/planet-erode --out build/erode --size 1024 --spacing 53
+```
+
+Writes `height.f64`, `ice.f64`, `hillshade.pgm` and `stats.json`. A 54 km region at 53 m takes about 6 minutes on one CPU core, so planets need a GPU version before this can run per planet. `erosion-api` checks determinism, drainage to base level, round slope limits (a planted 8-neighbour limit is caught as octagonal), that glaciers add flat valley floor against a planted river-only run, and that gullies run down the slope without jumps. This is a terrain-shaping experiment calibrated by eye and by slope statistics against public DEMs (reference only, never shipped); it is not a geology generator.

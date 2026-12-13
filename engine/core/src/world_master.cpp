@@ -632,17 +632,7 @@ ShapeInputs Detail::inputs(const Vec3& unit) const {
   return {s.land_frac, s.land_relief_m, s.sea_relief_m, s.edit_m};
 }
 
-double Detail::surface_m(const Vec3& unit, int level) const {
-  const LayerSample s = sample_master(master_, unit);
-  double h = shape_height({s.land_frac, s.land_relief_m, s.sea_relief_m, s.edit_m}, unit, octaves(level), master_.shape);
-  if (mountains) {
-    // Inland only: relief fades in over the coast's first few kilometres of land fraction.
-    const double inland = std::clamp((s.land_frac - 0.5) / 0.2, 0.0, 1.0);
-    const double amp = mountain_gain * std::max(0.0, s.orogeny_m) * inland * inland * (3.0 - 2.0 * inland);
-    h += mountain_height(unit, amp, master_.radius_m, master_.radius_m * level_spacing_rad(level), static_cast<std::uint32_t>(master_.seed));
-  }
-  return h;
-}
+double Detail::surface_m(const Vec3& unit, int level) const { return shape_height(inputs(unit), unit, octaves(level), master_.shape); }
 
 std::vector<Float4> gpu_master_inputs(const Master& m) {
   if (m.land_frac.empty()) throw std::invalid_argument("this master has no detail inputs (written before v3)");

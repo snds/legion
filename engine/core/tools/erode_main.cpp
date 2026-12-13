@@ -1,0 +1,77 @@
+// planet-erode: runs the regional erosion model (rivers, glaciers, slope collapse, rock units)
+// and writes the heights, a hillshade and relief measures for comparison with real terrain.
+//   planet-erode --out DIR [--size 1024] [--spacing 53] [--seed 1] [--glacial-steps 30]
+//                [--ela 2200] [--gullies 1] [--window 256]
+// Outputs: height.f64 (row-major doubles), ice.f64, hillshade.pgm, stats.json.
+#include "planet/erosion.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+using namespace planet::erosion;
+
+namespace {
+void write_doubles(const std::filesystem::path& path, const std::vector<double>& v) {
+  std::ofstream f(path, std::ios::binary);
+  f.write(reinterpret_cast<const char*>(v.data()), static_cast<std::streamsize>(v.size() * sizeof(double)));
+}
+// Hillshade with the light from the north-west, 35 degrees up (as the DEM comparisons).
+void write_hillshade(const std::filesystem::path& path, const std::vector<double>& z, int n, double dx) {
+  std::ofstream f(path, std::ios::binary);
+  f << "P5\n" << n << ' ' << n << "\n255\n";
+  const double lx = -0.6, ly = 0.5, lz = 0.35, ll = std::sqrt(lx * lx + ly * ly + lz * lz);
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      const int xm = std::max(x - 1, 0), xp = std::min(x + 1, n - 1), ym = std::max(y - 1, 0), yp = std::min(y + 1, n - 1);
+      const double gx = (z[y * n + xp] - z[y * n + xm]) / ((xp - xm) * dx), gy = (z[yp * n + x] - z[ym * n + x]) / ((yp - ym) * dx);
+      const double nl = std::sqrt(gx * gx + gy * gy + 1);
+      const double v = std::clamp((-gx * lx - gy * ly + lz) / (nl * ll), 0.0, 1.0);
+      f.put(static_cast<char>(static_cast<unsigned char>(std::clamp(0.2 + 0.9 * v, 0.0, 1.0) * 230)));
+    }
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  std::filesystem::path out = "erode";
+  Params p;
+  p.size = 1024;
+  bool gullies = true;
+  int window = 256;
+  for (int i = 1; i + 1 < argc; i += 2) {
+    const std::string k = argv[i], v = argv[i + 1];
+    if (k == "--out") out = v;
+    else if (k == "--size") p.size = std::stoi(v);
+    else if (k == "--spacing") p.spacing_m = std::stod(v);
+    else if (k == "--seed") p.seed = static_cast<std::uint32_t>(std::stoul(v));
+    else if (k == "--glacial-steps") p.glacial_steps = std::stoi(v);
+    else if (k == "--fluvial-steps") p.fluvial_steps = std::stoi(v);
+    else if (k == "--ela") p.ela_m = std::stod(v);
+    else if (k == "--gullies") gullies = v != "0";
+    else if (k == "--window") window = std::stoi(v);
+  }
+  std::filesystem::create_directories(out);
+  Result r = erode_region(p);
+  const ReliefStats before = relief_stats(r.height_m, r.size, r.spacing_m, window);
+  if (gullies) add_gullies(r.height_m, r.size, r.spacing_m);
+  const ReliefStats st = relief_stats(r.height_m, r.size, r.spacing_m, window);
+  write_doubles(out / "height.f64", r.height_m);
+  write_doubles(out / "ice.f64", r.ice_m);
+  write_hillshade(out / "hillshade.pgm", r.height_m, r.size, r.spacing_m);
+  std::ofstream js(out / "stats.json");
+  auto put = [&](const char* name, const ReliefStats& s) {
+    js << '"' << name << "\":{\"relief_m\":" << s.relief_m << ",\"slope_mean_deg\":" << s.slope_mean_deg << ",\"slope_p90_deg\":" << s.slope_p90_deg
+       << ",\"flat_share\":" << s.flat_share << ",\"steep_share\":" << s.steep_share << ",\"hypsometric_integral\":" << s.hypsometric_integral << '}';
+  };
+  js << "{\"size\":" << r.size << ",\"spacing_m\":" << r.spacing_m << ",\"seed\":" << p.seed << ",\"window\":" << window << ",\"fluvial_s\":" << r.fluvial_seconds
+     << ",\"glacial_s\":" << r.glacial_seconds << ',';
+  put("simulated", before);
+  js << ',';
+  put("with_gullies", st);
+  js << "}\n";
+  std::cout << "relief " << st.relief_m << " m, slope " << st.slope_mean_deg << " deg, flat " << st.flat_share << ", steep " << st.steep_share << ", HI "
+            << st.hypsometric_integral << "; " << r.fluvial_seconds << " s rivers, " << r.glacial_seconds << " s glaciers\n";
+}

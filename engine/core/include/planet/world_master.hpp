@@ -128,10 +128,6 @@ class Detail {
   [[nodiscard]] ShapeInputs inputs(const Vec3& unit) const;
   [[nodiscard]] unsigned octaves(int level) const { return octaves_.at(static_cast<std::size_t>(std::clamp(level, 0, max_level))); }
   [[nodiscard]] const Master& master() const { return master_; }
-  // Experiment: add mountain landforms (mountain_height) where the master records orogeny.
-  // Off by default until the GPU kernels carry them.
-  bool mountains = false;
-  double mountain_gain = 2.0;  // Local relief per metre of orogeny.
 
  private:
   const Master& master_;
