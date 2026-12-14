@@ -31,6 +31,11 @@
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionDotProduct.h"
+#include "Materials/MaterialExpressionNormalize.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
+#include "Materials/MaterialExpressionSubtract.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
@@ -130,17 +135,42 @@ UMaterial* GetRockSurface()
     // Gradient noise in 0..1 at a world position scaled per axis (metres in, features of 1/Scale m).
     auto* Wp = Add(NewObject<UMaterialExpressionWorldPosition>(Mat));
     auto* Metres = Mul(Wp, nullptr, 0.01f);
-    auto Noise = [&](UMaterialExpression* Pos, float Scale, int32 Levels) {
+    auto NoiseF = [&](UMaterialExpression* Pos, float Scale, int32 Levels, ENoiseFunction Fn, bool bTurb) {
         auto* N = Add(NewObject<UMaterialExpressionNoise>(Mat));
         N->Position.Connect(0, Pos);
         N->Scale = Scale;
         N->Levels = Levels;
         N->Quality = 1;
-        N->NoiseFunction = NOISEFUNCTION_GradientALU;
+        N->NoiseFunction = Fn;
         N->OutputMin = 0.0f;
         N->OutputMax = 1.0f;
-        N->bTurbulence = false;
+        N->bTurbulence = bTurb;
         return N;
+    };
+    auto Noise = [&](UMaterialExpression* Pos, float Scale, int32 Levels) { return NoiseF(Pos, Scale, Levels, NOISEFUNCTION_GradientALU, false); };
+    auto Sum = [&](UMaterialExpression* A, UMaterialExpression* B) {
+        auto* E = Add(NewObject<UMaterialExpressionAdd>(Mat));
+        E->A.Connect(0, A); E->B.Connect(0, B);
+        return E;
+    };
+    auto Sub = [&](UMaterialExpression* A, UMaterialExpression* B) {
+        auto* E = Add(NewObject<UMaterialExpressionSubtract>(Mat));
+        E->A.Connect(0, A); E->B.Connect(0, B);
+        return E;
+    };
+    auto Append = [&](UMaterialExpression* A, UMaterialExpression* B) {
+        auto* E = Add(NewObject<UMaterialExpressionAppendVector>(Mat));
+        E->A.Connect(0, A); E->B.Connect(0, B);
+        return E;
+    };
+    // Rock relief height (0..1, about RockReliefM metres): Voronoi blocks ~6 m (fractured
+    // faces with sharp joints), turbulent cracks ~2 m, grain ~0.5 m. Drawn as normal detail,
+    // not geometry: the mesh is 24 m, and geometric noise read as swirls.
+    auto RockHeight = [&](UMaterialExpression* P) {
+        UMaterialExpression* Blocks = NoiseF(P, 1.0f / 6.0f, 2, NOISEFUNCTION_VoronoiALU, false);
+        UMaterialExpression* Cracks = NoiseF(P, 1.0f / 2.0f, 3, NOISEFUNCTION_GradientALU, true);
+        UMaterialExpression* Grain = NoiseF(P, 1.0f / 0.5f, 2, NOISEFUNCTION_GradientALU, false);
+        return Sum(Sum(Mul(Blocks, nullptr, 0.6f), Mul(Cracks, nullptr, 0.3f)), Mul(Grain, nullptr, 0.1f));
     };
     // First Mac run: 3 m speckle and 40x-squashed strata aliased into horizontal streaks over
     // every slope ("brushed metal") at valley distance. Coarser speckle, strata squashed 6x.
@@ -156,7 +186,16 @@ UMaterial* GetRockSurface()
     T2->A.Connect(0, T1); T2->B.Connect(0, Mul(Fine, nullptr, 0.15f));
     auto* Tone = Add(NewObject<UMaterialExpressionSaturate>(Mat));
     Tone->Input.Connect(0, T2);
-    auto* Rock = Lerp(Const3(0.045f, 0.042f, 0.038f), Const3(0.19f, 0.175f, 0.155f), Tone);
+    // Relief and its gradient by forward differences (eps 0.2 m) in world space.
+    constexpr float Eps = 0.2f, RockReliefM = 1.5f;
+    UMaterialExpression* Hp = RockHeight(Metres);
+    UMaterialExpression* Hx = RockHeight(Sum(Metres, Const3(Eps, 0, 0)));
+    UMaterialExpression* Hy = RockHeight(Sum(Metres, Const3(0, Eps, 0)));
+    UMaterialExpression* Hz = RockHeight(Sum(Metres, Const3(0, 0, Eps)));
+    UMaterialExpression* Grad = Mul(Append(Append(Sub(Hx, Hp), Sub(Hy, Hp)), Sub(Hz, Hp)), nullptr, RockReliefM / Eps);
+    // Cavities and joints darker, block faces lighter.
+    auto* Rock = Mul(Lerp(Const3(0.045f, 0.042f, 0.038f), Const3(0.19f, 0.175f, 0.155f), Tone),
+                     Lerp(Const3(0.5f, 0.5f, 0.5f), Const3(1.25f, 1.25f, 1.25f), Hp));
     auto* Grass = Lerp(Const3(0.035f, 0.07f, 0.025f), Const3(0.11f, 0.11f, 0.05f), Broad);
     auto* Snow = Lerp(Const3(0.70f, 0.72f, 0.76f), Const3(0.88f, 0.90f, 0.93f), Fine);
     auto* Wet = Const3(0.06f, 0.06f, 0.05f);
@@ -169,6 +208,25 @@ UMaterial* GetRockSurface()
     auto* RoughR = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
     RoughR->Input.Connect(0, Rough);
     RoughR->R = true; RoughR->G = RoughR->B = RoughR->A = false;
+    // Perturbed world-space normal: N - k * (gradient minus its part along N), on rock only
+    // (vertex colour R), fading out by 600 m so the fine terms never alias into streaks.
+    auto* Nv = Add(NewObject<UMaterialExpressionVertexNormalWS>(Mat));
+    auto* Along = Add(NewObject<UMaterialExpressionDotProduct>(Mat));
+    Along->A.Connect(0, Grad); Along->B.Connect(0, Nv);
+    UMaterialExpression* Tangential = Sub(Grad, Mul(Nv, Along));
+    auto* Depth = Add(NewObject<UMaterialExpressionPixelDepth>(Mat));
+    auto* Near = Add(NewObject<UMaterialExpressionSaturate>(Mat));
+    Near->Input.Connect(0, Sum(Mul(Depth, nullptr, -1.0f / 60000.0f), Const3(1, 1, 1)));  // Depth in cm.
+    auto* NearR = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    NearR->Input.Connect(0, Near);
+    NearR->R = true; NearR->G = NearR->B = NearR->A = false;
+    auto* RockW = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    RockW->Input.Connect(0, Vc);
+    RockW->R = true; RockW->G = RockW->B = RockW->A = false;
+    auto* Nn = Add(NewObject<UMaterialExpressionNormalize>(Mat));
+    Nn->VectorInput.Connect(0, Sub(Nv, Mul(Tangential, Mul(NearR, RockW))));
+    Mat->bTangentSpaceNormal = false;
+    Mat->GetEditorOnlyData()->Normal.Connect(0, Nn);
     Mat->GetEditorOnlyData()->BaseColor.Connect(0, Base);
     Mat->GetEditorOnlyData()->Roughness.Connect(0, RoughR);
     Mat->bUsedWithStaticLighting = false;
