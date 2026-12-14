@@ -60,6 +60,7 @@ int main(int argc, char** argv) {
     else if (k == "--gpu-shaped") p.gpu_shaped = v != "0";
     else if (k == "--lakes") p.glacial_lakes = v != "0";
     else if (k == "--erodibility") p.erodibility = std::stod(v);
+    else if (k == "--overdeepening") p.overdeepening_m = std::stod(v);
     else if (k == "--dump-step") dump_step = std::stoi(v);
     else if (k == "--dump-dir") dump_dir = v;
   }

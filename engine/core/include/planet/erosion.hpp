@@ -66,6 +66,7 @@ struct Params {
   // Glacial phase: closed basins stay lakes (a water layer over the bedrock, its surface the
   // rivers' local base level) instead of filling flat with sediment.
   bool glacial_lakes = true;
+  double overdeepening_m = 300.0;     // Glacial erosion fades to nothing this far below the spill level.
   // Testing switch: spread the slope limit over 8 neighbours instead of 16.
   int slope_neighbours = 16;
   // GPU-shaped kernels (the CPU mirror of the GPU bake): every step is a per-cell pass, run

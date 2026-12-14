@@ -571,11 +571,11 @@ Result erode_region(const Params& p, const StageHook& hook) {
       emit(s, "ice", thick);
       for (int i = 0; i < n; ++i) {
         if (g.edge(i)) continue;
-        // At most 6 mm/yr, fading to nothing 300 m below the basin's spill level: the adverse
+        // At most 6 mm/yr, fading to nothing overdeepening_m below the basin's spill level: the adverse
         // slope out of an overdeepening stops the ice eroding (Alley et al. 2003), so glacial
-        // lakes reach a few hundred metres, as in the Alps.
+        // lakes reach a few hundred metres at most, as in the Alps.
         const double depth = std::max(0.0, fill[i] - h[i]);
-        h[i] -= std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt) * std::max(0.0, 1.0 - depth / 300.0);
+        h[i] -= std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt) * std::max(0.0, 1.0 - depth / p.overdeepening_m);
       }
       r.ice_m = thick;
       emit(s, "glaciated", h);
