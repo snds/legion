@@ -453,6 +453,19 @@ Result erode_region(const Params& p, const StageHook& hook) {
   Kernels kern(g);
   Glacier ice;
   ice.c = std::max(1, p.ice_coarsen);
+  if (!p.initial_ice_m.empty()) {
+    // Nested: start from the belt's ice (block means); the ice grid's edge cells never update,
+    // so ice keeps flowing in where the belt's glaciers cross the region's edges.
+    const int nc = g.n / ice.c;
+    ice.thickness.assign(static_cast<std::size_t>(nc) * nc, 0.0);
+    for (int y = 0; y < nc; ++y)
+      for (int x = 0; x < nc; ++x) {
+        double sum = 0;
+        for (int j = 0; j < ice.c; ++j)
+          for (int k = 0; k < ice.c; ++k) sum += p.initial_ice_m[static_cast<std::size_t>(g.id(x * ice.c + k, y * ice.c + j))];
+        ice.thickness[static_cast<std::size_t>(y) * nc + x] = sum / (ice.c * ice.c);
+      }
+  }
 
   auto emit = [&](int step, std::string_view stage, const std::vector<double>& v) {
     if (hook) hook(step, stage, v);
@@ -483,10 +496,10 @@ Result erode_region(const Params& p, const StageHook& hook) {
       if (!g.edge(i)) h[i] += uplift[i] * dt;
     emit(s, "uplifted", h);
     if (p.gpu_shaped) {
-      kern.fill(h, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m);
+      kern.fill(h, fill, std::max(glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m, p.fill_slope * p.spacing_m));
     } else {
       fill = h;
-      fill_depressions(g, fill, glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m);
+      fill_depressions(g, fill, std::max(glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m, p.fill_slope * p.spacing_m));
     }
     // Receivers: a downslope neighbour chosen by slope^2, fresh each step.
     for (int i = 0; i < n; ++i) {
@@ -748,6 +761,8 @@ Result refine_region(const Result& belt, int x0, int y0, int cells, int factor, 
   fine.initial_height_m.assign(n, 0.0);
   fine.uplift_field_m_per_yr.assign(n, 0.0);
   fine.inflow_cells.assign(n, 0.0);
+  const bool belt_ice = !belt.ice_m.empty() && *std::max_element(belt.ice_m.begin(), belt.ice_m.end()) > 0.0;
+  if (belt_ice) fine.initial_ice_m.assign(n, 0.0);
   for (int y = 0; y < nf; ++y)
     for (int x = 0; x < nf; ++x) {
       // Fine cell centre in coarse-cell coordinates (coarse cell centres at integers).
@@ -755,6 +770,7 @@ Result refine_region(const Result& belt, int x0, int y0, int cells, int factor, 
       const std::size_t i = static_cast<std::size_t>(y) * nf + x;
       fine.initial_height_m[i] = sample_cubic(belt.height_m, fx, fy);
       fine.uplift_field_m_per_yr[i] = sample_linear(belt.uplift_m_per_yr, fx, fy);
+      if (belt_ice) fine.initial_ice_m[i] = sample_linear(belt.ice_m, fx, fy);
     }
   // Belt rivers flowing in: each belt cell outside the square whose steepest descent (on the
   // depression-filled belt) enters it hands its drainage area to the fine cell one step inside

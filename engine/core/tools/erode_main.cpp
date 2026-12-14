@@ -41,11 +41,13 @@ int main(int argc, char** argv) {
   std::filesystem::path out = "erode";
   Params p;
   p.size = 1024;
-  bool gullies = true;
+  int gullies = -1;  // -1: on for a single region, off when refining (the refine levels grow their own).
+  double fill_slope = 0.0;  // >0: filled floors fall this gradient (m/m) at every level.
   int window = 256;
   int dump_step = -2;
   int refine_cells = 0, refine_factor = 8, refine_steps = 100, belt_glacial = 0, refine2_steps = 0;
   double refine2_diffusivity = 0.01;
+  int belt_ice_coarsen = 1;
   std::filesystem::path dump_dir;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string k = argv[i], v = argv[i + 1];
@@ -59,6 +61,7 @@ int main(int argc, char** argv) {
     else if (k == "--belt") p.belt_width_m = std::stod(v);
     else if (k == "--uplift") p.uplift_m_per_yr = std::stod(v);
     else if (k == "--gullies") gullies = v != "0";
+    else if (k == "--fill-slope") fill_slope = std::stod(v);
     else if (k == "--window") window = std::stoi(v);
     else if (k == "--gpu-shaped") p.gpu_shaped = v != "0";
     else if (k == "--lakes") p.glacial_lakes = v != "0";
@@ -73,6 +76,7 @@ int main(int argc, char** argv) {
     else if (k == "--refine-factor") refine_factor = std::stoi(v);
     else if (k == "--refine-steps") refine_steps = std::stoi(v);
     else if (k == "--belt-glacial-steps") belt_glacial = std::stoi(v);
+    else if (k == "--belt-ice-coarsen") belt_ice_coarsen = std::stoi(v);
     else if (k == "--refine2-steps") refine2_steps = std::stoi(v);
     else if (k == "--refine2-diffusivity") refine2_diffusivity = std::stod(v);
     else if (k == "--dump-step") dump_step = std::stoi(v);
@@ -92,17 +96,22 @@ int main(int argc, char** argv) {
     meta.precision(17);
     meta << "{\"size\":" << p.size << ",\"spacing_m\":" << p.spacing_m << ",\"seed\":" << p.seed << ",\"step\":" << dump_step << ",\"dt_yr\":" << dt
          << ",\"glacial\":" << (glacial ? "true" : "false") << ",\"lakes\":" << (glacial && p.glacial_lakes ? "true" : "false")
-         << ",\"fill_drop_m\":" << (glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m) << ",\"erodibility\":" << p.erodibility
+         << ",\"fill_drop_m\":" << std::max(glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m, p.fill_slope * p.spacing_m) << ",\"erodibility\":" << p.erodibility
          << ",\"area_exponent\":" << p.area_exponent << ",\"critical_slope_deg\":" << p.critical_slope_deg << ",\"diffusivity\":" << p.diffusivity_m2_per_yr
          << ",\"slope_neighbours\":" << p.slope_neighbours << ",\"ela_m\":" << p.ela_m << ",\"ice_coarsen\":" << p.ice_coarsen
          << ",\"ice_iterations\":" << (dump_step == p.fluvial_steps ? 20000 : 3000) << ",\"glacial_erodibility\":" << p.glacial_erodibility << "}\n";
   }
+  // Floor gradient only below belt scale: at 424 m a 0.5% fall is 2 m a cell, and the fill then
+  // lifts whole basins and the belt collapses into a plateau.
+  if (refine_cells <= 0) p.fill_slope = fill_slope;
+  if (gullies < 0) gullies = refine_cells > 0 ? 0 : 1;
   Result r;
   if (refine_cells > 0) {
     // Two-scale: this run's grid is the belt; then the centre square, refine_cells coarse
     // cells across, is refined refine_factor times with refine_steps river steps.
     Params belt = p;
     belt.glacial_steps = belt_glacial;
+    belt.ice_coarsen = belt_ice_coarsen;
     const Result b = erode_region(belt);
     std::filesystem::create_directories(out / "belt");
     write_doubles(out / "belt" / "height.f64", b.height_m);
@@ -110,6 +119,7 @@ int main(int argc, char** argv) {
     std::cout << "belt: " << b.size << " cells at " << b.spacing_m << " m, " << b.fluvial_seconds + b.glacial_seconds << " s\n";
     Params region = p;
     region.fluvial_steps = refine_steps;
+    region.fill_slope = fill_slope;
     const int x0 = (b.size - refine_cells) / 2;
     r = refine_region(b, x0, x0, refine_cells, refine_factor, region);
     if (refine2_steps > 0) {
@@ -119,6 +129,7 @@ int main(int argc, char** argv) {
       write_hillshade(out / "region" / "hillshade.pgm", r.height_m, r.size, r.spacing_m);
       Params third = p;
       third.fluvial_steps = refine2_steps;
+      third.fill_slope = fill_slope;
       third.glacial_steps = 0;
       third.initial_relief_m = 4.0;
       third.fluvial_dt_yr = 5e3;

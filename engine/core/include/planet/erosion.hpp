@@ -59,6 +59,8 @@ struct Params {
   double glacial_dt_yr = 1e4;
   double glacial_erodibility = 1e-4;  // Erosion per metre of sliding.
   int ice_coarsen = 4;                // Ice grid = size / ice_coarsen.
+  double fill_slope = 0.0;            // >0: filled floors fall at least this gradient (m/m); sediment
+                                      // floors are never dead flat (real troughs fall ~0.3-1%).
   double floor_drop_m = 0.5;          // Glacial-phase sediment fill (glacial_lakes off): drop per cell.
   // River-phase sediment and lake surfaces: drop per cell towards the outlet. A few float32
   // steps at 4 km (0.5 mm), so a GPU's fill never comes out flat.
@@ -79,7 +81,7 @@ struct Params {
   // Nesting (refine_region fills these): start from this surface instead of low noise (the
   // noise is added on top), use this uplift field, and add this many cells of drainage area
   // flowing in from outside at each cell. Empty: not used.
-  std::vector<double> initial_height_m, uplift_field_m_per_yr, inflow_cells;
+  std::vector<double> initial_height_m, uplift_field_m_per_yr, inflow_cells, initial_ice_m;
 };
 
 // Passes the GPU-shaped kernels needed (per step: the largest; totals over the run).
@@ -114,7 +116,8 @@ using StageHook = std::function<void(int step, std::string_view stage, const std
 // single region never grows them. First erode the whole belt coarsely (erode_region on a
 // coarse grid), then refine one square of it: the region starts from the belt surface
 // (Catmull-Rom upsampled, plus fine noise), keeps the belt's uplift, holds its edges at the
-// belt's heights, and receives the belt's drainage where belt rivers flow in across its edges.
+// belt's heights, and receives the belt's drainage where belt rivers flow in across its edges;
+// if the belt was glaciated, the region's ice starts from the belt's and flows in across its edges.
 // x0, y0, cells: the square, in coarse cells; factor: fine cells per coarse cell. fine holds
 // the erosion settings for the region (size and spacing are set from the arguments).
 [[nodiscard]] Result refine_region(const Result& belt, int x0, int y0, int cells, int factor, Params fine);
