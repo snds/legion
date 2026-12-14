@@ -44,7 +44,8 @@ int main(int argc, char** argv) {
   bool gullies = true;
   int window = 256;
   int dump_step = -2;
-  int refine_cells = 0, refine_factor = 8, refine_steps = 100, belt_glacial = 0;
+  int refine_cells = 0, refine_factor = 8, refine_steps = 100, belt_glacial = 0, refine2_steps = 0;
+  double refine2_diffusivity = 0.01;
   std::filesystem::path dump_dir;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string k = argv[i], v = argv[i + 1];
@@ -65,11 +66,15 @@ int main(int argc, char** argv) {
     else if (k == "--overdeepening") p.overdeepening_m = std::stod(v);
     else if (k == "--diffusivity") p.diffusivity_m2_per_yr = std::stod(v);
     else if (k == "--critical") p.critical_slope_deg = std::stod(v);
+    else if (k == "--lithology") p.lithology = std::stod(v);
+    else if (k == "--glacial-dt") p.glacial_dt_yr = std::stod(v);
     else if (k == "--glacial-erodibility") p.glacial_erodibility = std::stod(v);
     else if (k == "--refine-cells") refine_cells = std::stoi(v);
     else if (k == "--refine-factor") refine_factor = std::stoi(v);
     else if (k == "--refine-steps") refine_steps = std::stoi(v);
     else if (k == "--belt-glacial-steps") belt_glacial = std::stoi(v);
+    else if (k == "--refine2-steps") refine2_steps = std::stoi(v);
+    else if (k == "--refine2-diffusivity") refine2_diffusivity = std::stod(v);
     else if (k == "--dump-step") dump_step = std::stoi(v);
     else if (k == "--dump-dir") dump_dir = v;
   }
@@ -107,6 +112,20 @@ int main(int argc, char** argv) {
     region.fluvial_steps = refine_steps;
     const int x0 = (b.size - refine_cells) / 2;
     r = refine_region(b, x0, x0, refine_cells, refine_factor, region);
+    if (refine2_steps > 0) {
+      // Third level: the centre half of the region at half the spacing, rivers only.
+      std::filesystem::create_directories(out / "region");
+      write_doubles(out / "region" / "height.f64", r.height_m);
+      write_hillshade(out / "region" / "hillshade.pgm", r.height_m, r.size, r.spacing_m);
+      Params third = p;
+      third.fluvial_steps = refine2_steps;
+      third.glacial_steps = 0;
+      third.initial_relief_m = 4.0;
+      third.fluvial_dt_yr = 5e3;
+      third.diffusivity_m2_per_yr = refine2_diffusivity;
+      const int half = r.size / 2;
+      r = refine_region(r, half / 2, half / 2, half, 2, third);
+    }
   } else {
     r = erode_region(p, hook);
   }
