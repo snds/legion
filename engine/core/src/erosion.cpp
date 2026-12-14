@@ -605,7 +605,14 @@ Result erode_region(const Params& p, const StageHook& hook) {
         // slope out of an overdeepening stops the ice eroding (Alley et al. 2003), so glacial
         // lakes reach a few hundred metres at most, as in the Alps.
         const double depth = std::max(0.0, fill[i] - h[i]);
-        h[i] -= std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt) * std::max(0.0, 1.0 - depth / p.overdeepening_m);
+        // Trunk glaciers only (trunk_ice_m > 0): thin ice on every slope at the sliding cap
+        // planed whole regions flat; only ice thicker than half to all of trunk_ice_m erodes.
+        double trunk = 1.0;
+        if (p.trunk_ice_m > 0) {
+          const double t = std::clamp((thick[i] - 0.5 * p.trunk_ice_m) / (0.5 * p.trunk_ice_m), 0.0, 1.0);
+          trunk = t * t * (3 - 2 * t);
+        }
+        h[i] -= trunk * std::min(p.glacial_erodibility * slide[i] * dt, 0.006 * dt) * std::max(0.0, 1.0 - depth / p.overdeepening_m);
       }
       r.ice_m = thick;
       emit(s, "glaciated", h);

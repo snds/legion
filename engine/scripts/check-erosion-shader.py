@@ -137,7 +137,7 @@ def globals_for(meta, kdt_scale=1.0):
     c = meta.get("ice_coarsen", 4)
     words = struct.pack("<4I8f2I2f", n, meta["step"], meta["seed"], 1 if meta["lakes"] else 0, dx, meta["fill_drop_m"], dt,
                         meta["erodibility"] * dt * kdt_scale, meta["area_exponent"],
-                        math.tan(math.radians(meta["critical_slope_deg"])), diff_c, 0.0,
+                        math.tan(math.radians(meta["critical_slope_deg"])), diff_c, meta.get("trunk_ice_m", 0.0),
                         n // c, c, meta.get("ela_m", 2200.0), meta.get("glacial_erodibility", 1e-4) * dt)
     return words, sub
 

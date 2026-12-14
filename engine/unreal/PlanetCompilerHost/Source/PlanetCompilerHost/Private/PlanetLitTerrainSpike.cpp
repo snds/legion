@@ -151,13 +151,37 @@ void RunSpike(const TArray<FString>& Args)
     }
     // planet-erode's refined regions keep their belt's heights on the edges (often 1-3 km), so
     // added as-is the region stood as a raised block with cliff sides. Subtract the Coons patch
-    // of the four edges (a smooth surface that equals the edges exactly), so the region adds only
-    // its own relief and is 0 on every edge, then taper the last 8% of the width so its slopes
+    // of the four (smoothed) edges, a smooth surface through them, so the region adds only its
+    // own relief (peaks come out lower by the edges' height, by design), then taper the last 8% of the width so its slopes
     // ease into the master's surface instead of meeting it in a crease. "regionraw" skips both.
     if (RegionSize > 2 && !Args.Contains(TEXT("regionraw")))
     {
         const int32 Nr = RegionSize, Last = Nr - 1;
         auto V = [&](int32 X, int32 Y) { return Region[Y * Nr + X]; };
+        // The four edge profiles, smoothed over about 1 km first: Coons extrudes each edge's
+        // profile across the whole square, so any fine relief on an edge would be stamped through
+        // the interior as stripes. Smoothed, the subtracted surface carries only broad shape.
+        const int32 Rad = FMath::Max(1, FMath::RoundToInt(500.0 / RegionSpacing));
+        auto Smooth = [&](auto Get) {
+            TArray<double> E, T;
+            E.SetNumUninitialized(Nr); T.SetNumUninitialized(Nr);
+            for (int32 K = 0; K < Nr; ++K) E[K] = Get(K);
+            for (int32 Pass = 0; Pass < 3; ++Pass)
+            {
+                for (int32 K = 0; K < Nr; ++K)
+                {
+                    double Sum = 0;
+                    for (int32 D = -Rad; D <= Rad; ++D) Sum += E[FMath::Clamp(K + D, 0, Last)];
+                    T[K] = Sum / (2 * Rad + 1);
+                }
+                Swap(E, T);
+            }
+            return E;
+        };
+        const TArray<double> Top = Smooth([&](int32 K) { return V(K, 0); }), Bottom = Smooth([&](int32 K) { return V(K, Last); });
+        const TArray<double> Left = Smooth([&](int32 K) { return V(0, K); }), Right = Smooth([&](int32 K) { return V(Last, K); });
+        const double C00 = 0.5 * (Top[0] + Left[0]), C10 = 0.5 * (Top[Last] + Right[0]);
+        const double C01 = 0.5 * (Bottom[0] + Left[Last]), C11 = 0.5 * (Bottom[Last] + Right[Last]);
         TArray<double> Out;
         Out.SetNumUninitialized(Nr * Nr);
         const double Band = 0.08 * Last;
@@ -165,8 +189,8 @@ void RunSpike(const TArray<FString>& Args)
             for (int32 X = 0; X < Nr; ++X)
             {
                 const double U = double(X) / Last, W = double(Y) / Last;
-                const double Coons = (1 - W) * V(X, 0) + W * V(X, Last) + (1 - U) * V(0, Y) + U * V(Last, Y)
-                    - ((1 - U) * (1 - W) * V(0, 0) + U * (1 - W) * V(Last, 0) + (1 - U) * W * V(0, Last) + U * W * V(Last, Last));
+                const double Coons = (1 - W) * Top[X] + W * Bottom[X] + (1 - U) * Left[Y] + U * Right[Y]
+                    - ((1 - U) * (1 - W) * C00 + U * (1 - W) * C10 + (1 - U) * W * C01 + U * W * C11);
                 const double Edge = FMath::Min(FMath::Min(X, Y), FMath::Min(Last - X, Last - Y));
                 const double T = FMath::Clamp(Edge / Band, 0.0, 1.0);
                 Out[Y * Nr + X] = (V(X, Y) - Coons) * T * T * (3.0 - 2.0 * T);

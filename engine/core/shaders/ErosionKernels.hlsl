@@ -33,7 +33,7 @@ float KDt;         // Erodibility times dt.
 float AreaExp;     // m.
 float Critical;    // tan(critical slope).
 float DiffC;       // Diffusivity dt / substeps / dx^2.
-float Pad0;
+float TrunkIce;     // >0: only ice thicker than this (smooth from half) erodes (Params::trunk_ice_m).
 uint NC;           // Ice grid cells per side (N / C).
 uint C;            // Ice grid coarsening.
 float Ela;         // Equilibrium-line altitude, m.
@@ -334,7 +334,8 @@ bool IceEdge(uint x, uint y) { return x == 0 || y == 0 || x == NC - 1 || y == NC
   CELL(id)
   if (IsEdge(x, y)) return;
   const float depth = max(0.0f, W[i] - H[i]);
-  H[i] = H[i] - min(KgDt * Slide[i], 0.006f * UpliftDt) * max(0.0f, 1.0f - depth / 300.0f);
+  const float trunk = TrunkIce > 0.0f ? smoothstep(0.5f * TrunkIce, TrunkIce, IceF[i]) : 1.0f;
+  H[i] = H[i] - trunk * min(KgDt * Slide[i], 0.006f * UpliftDt) * max(0.0f, 1.0f - depth / 300.0f);
 }
 
 // ---- Tiled forms of the two fixed-point passes ----------------------------------------------

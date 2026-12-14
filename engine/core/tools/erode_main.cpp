@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
     else if (k == "--spacing") p.spacing_m = std::stod(v);
     else if (k == "--seed") p.seed = static_cast<std::uint32_t>(std::stoul(v));
     else if (k == "--glacial-steps") p.glacial_steps = std::stoi(v);
+    else if (k == "--trunk-ice") p.trunk_ice_m = std::stod(v);
     else if (k == "--fluvial-steps") p.fluvial_steps = std::stoi(v);
     else if (k == "--ela") p.ela_m = std::stod(v);
     else if (k == "--belt") p.belt_width_m = std::stod(v);
@@ -100,7 +101,7 @@ int main(int argc, char** argv) {
          << ",\"fill_drop_m\":" << std::max(glacial && !p.glacial_lakes ? p.floor_drop_m : p.fill_drop_m, p.fill_slope * p.spacing_m) << ",\"erodibility\":" << p.erodibility
          << ",\"area_exponent\":" << p.area_exponent << ",\"critical_slope_deg\":" << p.critical_slope_deg << ",\"diffusivity\":" << p.diffusivity_m2_per_yr
          << ",\"slope_neighbours\":" << p.slope_neighbours << ",\"ela_m\":" << p.ela_m << ",\"ice_coarsen\":" << p.ice_coarsen
-         << ",\"ice_iterations\":" << (dump_step == p.fluvial_steps ? 20000 : 3000) << ",\"glacial_erodibility\":" << p.glacial_erodibility << "}\n";
+         << ",\"ice_iterations\":" << (dump_step == p.fluvial_steps ? 20000 : 3000) << ",\"glacial_erodibility\":" << p.glacial_erodibility << ",\"trunk_ice_m\":" << p.trunk_ice_m << "}\n";
   }
   // Floor gradient only below belt scale: at 424 m a 0.5% fall is 2 m a cell, and the fill then
   // lifts whole basins and the belt collapses into a plateau.

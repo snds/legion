@@ -58,6 +58,7 @@ struct Params {
   // Glaciers (glacial_steps = 0: none).
   double ela_m = 2200.0;              // Equilibrium-line altitude above base level.
   int glacial_steps = 30;
+  double trunk_ice_m = 0.0;           // >0: only ice thicker than this (smooth from half of it) erodes.
   double glacial_dt_yr = 1e4;
   double glacial_erodibility = 1e-4;  // Erosion per metre of sliding.
   int ice_coarsen = 4;                // Ice grid = size / ice_coarsen.
