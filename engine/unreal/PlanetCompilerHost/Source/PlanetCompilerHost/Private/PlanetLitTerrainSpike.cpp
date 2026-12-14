@@ -401,15 +401,20 @@ void RunSpike(const TArray<FString>& Args)
             int32 Sub = 1;
             if (Nest.Num() > 0)
             {
-                // The finest level under any of the tile's corners or centre sets the spacing.
-                double Finest = 1e30;
-                for (int32 C = 0; C < 5; ++C)
+                // The finest level whose square overlaps the tile sets the spacing (sampling only
+                // corners left tiles straddling the 26.5 m square at the 53 m level's density).
+                FBox2d TileBox(ForceInit);
+                for (int32 C = 0; C < 4; ++C)
                 {
-                    const int32 Ci = C < 4 ? (C / 2) * (Side - 1) * Side + (C % 2) * (Side - 1) : (Side / 2) * Side + Side / 2;
-                    const FVector3d Flat = Local(CDir[Ci] * R) / 100.0;
-                    double Sp = 0.0;
-                    NestAt(Flat.X, Flat.Y, Sp);
-                    if (Sp > 0) Finest = FMath::Min(Finest, Sp);
+                    const FVector3d Flat = Local(CDir[(C / 2) * (Side - 1) * Side + (C % 2) * (Side - 1)] * R) / 100.0;
+                    TileBox += FVector2d(Flat.X, Flat.Y);
+                }
+                double Finest = 1e30;
+                for (const FNestLevel& Lv : Nest)
+                {
+                    const double Span = (Lv.N - 1) * Lv.Sp;
+                    const FBox2d LevelBox(FVector2d(Lv.X0, -Lv.Y0 - Span), FVector2d(Lv.X0 + Span, -Lv.Y0));
+                    if (TileBox.Intersect(LevelBox)) Finest = FMath::Min(Finest, Lv.Sp);
                 }
                 const double TileSpacing = (CDir[1] - CDir[0]).Size() * R;
                 if (Finest < TileSpacing)
@@ -417,7 +422,7 @@ void RunSpike(const TArray<FString>& Args)
                     Sub = FMath::Clamp(FMath::CeilToInt(TileSpacing / Finest), 1, 8);
                     ++RegionTiles;
                     RegionSub = FMath::Max(RegionSub, Sub);
-                    RegionVertexM = TileSpacing / Sub;
+                    RegionVertexM = RegionVertexM > 0 ? FMath::Min(RegionVertexM, TileSpacing / Sub) : TileSpacing / Sub;
                 }
             }
             else if (RegionSize > 1)
