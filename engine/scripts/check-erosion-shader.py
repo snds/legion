@@ -12,7 +12,8 @@ Then one whole step runs on the GPU from the step's start, chained, and is compa
 
 Limits (float32 heights carry about 0.1 mm at 2 km):
   - uplift, lake/sediment, diffusion, slope limit, incision: within 5 mm of the mirror;
-  - fill: within 5 mm; pass counts reported next to the CPU's;
+  - fill: within 5 mm; dispatch counts reported (tiled: 16 x 16 tiles relaxed in group
+    memory, so a dispatch carries a change up to a tile across; --untiled for one-cell passes);
   - receivers: at least 99.5% identical (a near-tie in float can pick the other neighbour);
   - area: identical counts (integers);
   - chained step: median difference under 1 cm (where receivers agree the step matches;
@@ -42,6 +43,14 @@ import wgpu
 ROOT = Path(__file__).resolve().parent.parent
 SHADER = ROOT / "core" / "shaders" / "ErosionKernels.hlsl"
 GROUP = 64
+TILE = 16
+TILED = True  # Fill and slope limit by FillTileCS/LimitTileCS (False: one-cell passes).
+
+
+def tile_groups(n):
+    side = int(round(math.sqrt(n)))
+    t = (side + TILE - 1) // TILE
+    return (t, t, 1)
 
 
 class Gpu:
@@ -86,7 +95,7 @@ class Gpu:
             entries.append({"binding": binding, "resource": {"buffer": buf}})
         return pipe, self.device.create_bind_group(layout=pipe.get_bind_group_layout(0), entries=entries)
 
-    def run(self, entry, cells, globals_bytes, swaps=(), repeat=1):
+    def run(self, entry, cells, globals_bytes, swaps=(), repeat=1, groups=None):
         """Dispatch a kernel repeat times in one submission, swapping ping-pong pairs after each."""
         g = self.device.create_buffer_with_data(data=globals_bytes, usage=wgpu.BufferUsage.UNIFORM)
         enc = self.device.create_command_encoder()
@@ -95,19 +104,19 @@ class Gpu:
             cp = enc.begin_compute_pass()
             cp.set_pipeline(pipe)
             cp.set_bind_group(0, group)
-            cp.dispatch_workgroups((cells + GROUP - 1) // GROUP, 1, 1)
+            cp.dispatch_workgroups(*(groups or ((cells + GROUP - 1) // GROUP, 1, 1)))
             cp.end()
             for a, b in swaps:
                 self.swap(a, b)
         self.device.queue.submit([enc.finish()])
 
-    def run_until_still(self, entry, cells, globals_bytes, swaps, limit=100000, batch=1):
+    def run_until_still(self, entry, cells, globals_bytes, swaps, limit=100000, batch=1, groups=None):
         """Repeat a pass until a batch of passes sets no Flag. Extra passes at the fixed point
         change nothing. Returns passes run."""
         passes = 0
         while passes < limit:
             self.device.queue.write_buffer(self.buffers["Flag"], 0, np.zeros(4, np.uint32).tobytes())
-            self.run(entry, cells, globals_bytes, swaps, batch)
+            self.run(entry, cells, globals_bytes, swaps, batch, groups)
             passes += batch
             if self.get("Flag", np.uint32)[0] == 0:
                 return passes
@@ -160,7 +169,10 @@ def do_fill(gpu, n, G, batch=1):
     gpu.run("FillInitCS", n, G)
     jumps = gpu.run_until_still("FillJumpCS", n, G, [("Anc", "Anc2"), ("Ok", "Ok2")], batch=min(batch, 4))
     gpu.run("FillSeedCS", n, G)
-    passes = gpu.run_until_still("FillPassCS", n, G, [("W", "W2")], batch=batch)
+    if TILED:
+        passes = gpu.run_until_still("FillTileCS", n, G, [], batch=max(1, batch // 8), groups=tile_groups(n))
+    else:
+        passes = gpu.run_until_still("FillPassCS", n, G, [("W", "W2")], batch=batch)
     return {"jump_rounds": jumps, "passes": passes}
 
 
@@ -193,6 +205,8 @@ def do_diffuse(gpu, n, G, sub):
 
 
 def do_limit(gpu, n, G, batch=1):
+    if TILED:
+        return {"passes": gpu.run_until_still("LimitTileCS", n, G, [], batch=max(1, batch // 8), groups=tile_groups(n))}
     return {"passes": gpu.run_until_still("LimitPassCS", n, G, [("H", "H2")], batch=batch)}
 
 
@@ -260,8 +274,11 @@ def main():
     ap.add_argument("--json", type=Path)
     ap.add_argument("--bake", type=int, default=0, help="also time this many whole river steps on the GPU")
     ap.add_argument("--batch", type=int, default=8, help="passes per flag read in the timed bake")
+    ap.add_argument("--untiled", action="store_true", help="one-cell fill and limit passes instead of tiles")
     args = ap.parse_args()
     meta, f = load(args.dump)
+    global TILED
+    TILED = not args.untiled
     n = meta["size"] ** 2
     dx = meta["spacing_m"]
     G, sub = globals_for(meta)

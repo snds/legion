@@ -7,13 +7,13 @@
 // One step, in dispatch order (host side: scripts/check-erosion-shader.py today, Unreal next):
 //   UpliftCS                                  H += uplift dt (interior)
 //   FillInitCS, FillJumpCS* , FillSeedCS      warm start: cells already draining keep H
-//   FillPassCS*                               basin fill W (Planchon-Darboux, from above)
+//   FillPassCS* (or FillTileCS*, 2D groups)   basin fill W (Planchon-Darboux, from above)
 //   ReceiverCS                                stochastic receiver on W, slope^2-weighted
 //   LakeCS                                    lake flags, or sediment fill H = max(H, W)
 //   AreaInitCS, AreaCopyCS + AreaJumpCS*      drainage counts by pointer doubling (atomics)
 //   IncisionInitCS, IncisionJumpCS*, IncisionFinishCS   implicit stream power, affine maps
 //   DiffusionCS*                              linear diffusion sub-steps
-//   LimitPassCS*                              slope limit over 16 neighbours to a fixed point
+//   LimitPassCS* (or LimitTileCS*)            slope limit over 16 neighbours to a fixed point
 //   glacial phase, after incision:
 //   GlacierBedCS, then per iteration GlacierResetCS, GlacierDiffCS, GlacierStepCS (Ice -> Ice2)
 //   GlacierUpsampleCS, GlacierErodeCS
@@ -334,4 +334,97 @@ bool IceEdge(uint x, uint y) { return x == 0 || y == 0 || x == NC - 1 || y == NC
   if (IsEdge(x, y)) return;
   const float depth = max(0.0f, W[i] - H[i]);
   H[i] = H[i] - min(KgDt * Slide[i], 0.006f * UpliftDt) * max(0.0f, 1.0f - depth / 300.0f);
+}
+
+// ---- Tiled forms of the two fixed-point passes ----------------------------------------------
+// Fill and slope limit only ever lower a cell, to a value computed from its neighbours, and
+// every such value is at or above the answer, so updates may be applied in any order, in
+// place: the passes still stop at the same, unique fixed point. A 16 x 16 tile loads its cells
+// and a halo into group memory and relaxes up to TILE_ITERS times before writing back, so each
+// dispatch carries a change up to a tile across instead of one cell. Halo cells are read from
+// W/H as they are (another tile may be writing them; either value is safe). The host repeats a
+// dispatch until Flag[0] stays 0.
+#define TILE 16
+#define TILE_ITERS 64
+
+groupshared float sTile[(TILE + 4) * (TILE + 4)];
+groupshared uint sChanged;
+
+[numthreads(TILE, TILE, 1)] void FillTileCS(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+  const int S = TILE + 2;  // Halo 1.
+  const int bx = int(gid.x) * TILE, by = int(gid.y) * TILE;
+  for (uint k = lid.y * TILE + lid.x; k < uint(S * S); k += TILE * TILE) {
+    const int gx = int(k % uint(S)) - 1 + bx, gy = int(k / uint(S)) - 1 + by;
+    sTile[k] = (gx >= 0 && gy >= 0 && gx < int(N) && gy < int(N)) ? W[gy * int(N) + gx] : 3.0e38f;
+  }
+  const uint x = uint(bx) + lid.x, y = uint(by) + lid.y;
+  const bool valid = x < N && y < N;
+  const bool active = valid && !IsEdge(x, y);
+  const uint i = y * N + x;
+  const float hi = valid ? H[i] : 0.0f;
+  const int me = int(lid.y + 1) * S + int(lid.x + 1);
+  bool any = false;
+  GroupMemoryBarrierWithGroupSync();
+  for (int it = 0; it < TILE_ITERS; ++it) {
+    if (lid.x == 0 && lid.y == 0) sChanged = 0;
+    GroupMemoryBarrierWithGroupSync();
+    float target = 3.0e38f;
+    if (active) {
+      float low = 3.0e38f, best = 3.0e38f;
+      for (int k = 0; k < 8; ++k) {
+        const float wj = sTile[me + OY[k] * S + OX[k]];
+        low = min(low, wj);
+        best = min(best, wj + Drop * ((k & 1) ? SQRT2 : 1.0f));
+      }
+      target = hi > low ? hi : best;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (active && target < sTile[me]) {
+      sTile[me] = target;
+      any = true;
+      InterlockedOr(sChanged, 1u);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    const uint changed = sChanged;
+    GroupMemoryBarrierWithGroupSync();
+    if (changed == 0) break;
+  }
+  if (valid) W[i] = sTile[me];
+  if (any) InterlockedOr(Flag[0], 1u);
+}
+
+[numthreads(TILE, TILE, 1)] void LimitTileCS(uint3 gid : SV_GroupID, uint3 lid : SV_GroupThreadID) {
+  const int S = TILE + 4;  // Halo 2 (16 neighbours reach two cells).
+  const int bx = int(gid.x) * TILE, by = int(gid.y) * TILE;
+  for (uint k = lid.y * TILE + lid.x; k < uint(S * S); k += TILE * TILE) {
+    const int gx = int(k % uint(S)) - 2 + bx, gy = int(k / uint(S)) - 2 + by;
+    sTile[k] = (gx >= 0 && gy >= 0 && gx < int(N) && gy < int(N)) ? H[gy * int(N) + gx] : 3.0e38f;
+  }
+  const uint x = uint(bx) + lid.x, y = uint(by) + lid.y;
+  const bool valid = x < N && y < N;
+  const uint i = y * N + x;
+  const float cap = valid ? Critical * Strength[i] * Dx : 0.0f;
+  const int me = int(lid.y + 2) * S + int(lid.x + 2);
+  bool any = false;
+  GroupMemoryBarrierWithGroupSync();
+  for (int it = 0; it < TILE_ITERS; ++it) {
+    if (lid.x == 0 && lid.y == 0) sChanged = 0;
+    GroupMemoryBarrierWithGroupSync();
+    float m = sTile[me];
+    if (valid) {
+      for (int k = 0; k < 16; ++k) m = min(m, sTile[me + KY[k] * S + KX[k]] + cap * KD[k]);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (valid && m < sTile[me]) {
+      sTile[me] = m;
+      any = true;
+      InterlockedOr(sChanged, 1u);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    const uint changed = sChanged;
+    GroupMemoryBarrierWithGroupSync();
+    if (changed == 0) break;
+  }
+  if (valid) H[i] = sTile[me];
+  if (any) InterlockedOr(Flag[0], 1u);
 }
