@@ -128,8 +128,8 @@ void RunSpike(const TArray<FString>& Args)
     Detail D(*M);
     // Option region=<height.f64> [regionspacing=<m>, default 53]: a square eroded region from
     // planet-erode (rivers, glaciers, rock units, gullies), centred on the patch and added to
-    // the master's surface. Its edges are at base level (0 m), so it meets the surrounding
-    // terrain without a step.
+    // the master's surface. Its edges are blended to 0 (below), and the tiles under it are
+    // subdivided to its spacing.
     TArray<double> Region;
     int32 RegionSize = 0;
     double RegionSpacing = 53.0;
@@ -148,6 +148,30 @@ void RunSpike(const TArray<FString>& Args)
             if (RegionSize == 0) UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read region %s"), *A.Mid(7));
         }
         if (A.StartsWith(TEXT("regionspacing="))) RegionSpacing = FCString::Atod(*A.Mid(14));
+    }
+    // planet-erode's refined regions keep their belt's heights on the edges (often 1-3 km), so
+    // added as-is the region stood as a raised block with cliff sides. Subtract the Coons patch
+    // of the four edges (a smooth surface that equals the edges exactly), so the region adds only
+    // its own relief and is 0 on every edge, then taper the last 8% of the width so its slopes
+    // ease into the master's surface instead of meeting it in a crease. "regionraw" skips both.
+    if (RegionSize > 2 && !Args.Contains(TEXT("regionraw")))
+    {
+        const int32 Nr = RegionSize, Last = Nr - 1;
+        auto V = [&](int32 X, int32 Y) { return Region[Y * Nr + X]; };
+        TArray<double> Out;
+        Out.SetNumUninitialized(Nr * Nr);
+        const double Band = 0.08 * Last;
+        for (int32 Y = 0; Y < Nr; ++Y)
+            for (int32 X = 0; X < Nr; ++X)
+            {
+                const double U = double(X) / Last, W = double(Y) / Last;
+                const double Coons = (1 - W) * V(X, 0) + W * V(X, Last) + (1 - U) * V(0, Y) + U * V(Last, Y)
+                    - ((1 - U) * (1 - W) * V(0, 0) + U * (1 - W) * V(Last, 0) + (1 - U) * W * V(0, Last) + U * W * V(Last, Last));
+                const double Edge = FMath::Min(FMath::Min(X, Y), FMath::Min(Last - X, Last - Y));
+                const double T = FMath::Clamp(Edge / Band, 0.0, 1.0);
+                Out[Y * Nr + X] = (V(X, Y) - Coons) * T * T * (3.0 - 2.0 * T);
+            }
+        Region = MoveTemp(Out);
     }
     // Bilinear sample at local metres (x east, y north) from the patch centre.
     auto RegionAt = [&](double XM, double YM) -> double {
@@ -275,29 +299,61 @@ void RunSpike(const TArray<FString>& Args)
             UE::Geometry::FDynamicMesh3 Mesh;
             Mesh.EnableAttributes();
             Mesh.Attributes()->EnablePrimaryColors();
+            // Coarse tile grid: directions and layers at the master's vertices.
+            TArray<FVector3d> CDir;
+            CDir.SetNum(Side * Side);
+            for (int32 J = 0; J < Side; ++J)
+                for (int32 I = 0; I < Side; ++I) CDir[J * Side + I] = ToD(key_direction(tile_vertex_key(K, I, J))).GetSafeNormal();
+            // Tiles under the region are subdivided to at least the region's spacing: at the
+            // master's ~69 m vertices a 26.5 m region's gullies vanished entirely.
+            int32 Sub = 1;
+            if (RegionSize > 1)
+            {
+                const double Half = 0.5 * (RegionSize - 1) * RegionSpacing;
+                FBox2d TileBox(ForceInit);
+                for (int32 C = 0; C < 4; ++C)
+                {
+                    const FVector3d Flat = Local(CDir[(C / 2) * (Side - 1) * Side + (C % 2) * (Side - 1)] * R) / 100.0;
+                    TileBox += FVector2d(Flat.X, Flat.Y);
+                }
+                if (TileBox.Intersect(FBox2d(FVector2d(-Half, -Half), FVector2d(Half, Half))))
+                {
+                    const double TileSpacing = (CDir[1] - CDir[0]).Size() * R;
+                    Sub = FMath::Clamp(FMath::CeilToInt(TileSpacing / RegionSpacing), 1, 8);
+                }
+            }
+            const int32 S = (Side - 1) * Sub + 1;
+            // Bilinear sample of a coarse per-vertex array at fine vertex (I, J).
+            auto Lerp2 = [&](auto Get, int32 I, int32 J) {
+                const int32 I0 = FMath::Min(I / Sub, Side - 2), J0 = FMath::Min(J / Sub, Side - 2);
+                const double Tx = double(I - I0 * Sub) / Sub, Ty = double(J - J0 * Sub) / Sub;
+                return (1 - Ty) * ((1 - Tx) * Get(J0 * Side + I0) + Tx * Get(J0 * Side + I0 + 1)) + Ty * ((1 - Tx) * Get((J0 + 1) * Side + I0) + Tx * Get((J0 + 1) * Side + I0 + 1));
+            };
             TArray<FVector3d> Pos;
             TArray<double> Height, Water, Wet;
-            Pos.SetNum(Side * Side); Height.SetNum(Side * Side); Water.SetNum(Side * Side); Wet.SetNum(Side * Side);
-            for (int32 J = 0; J < Side; ++J)
-                for (int32 I = 0; I < Side; ++I)
+            Pos.SetNum(S * S); Height.SetNum(S * S); Water.SetNum(S * S); Wet.SetNum(S * S);
+            for (int32 J = 0; J < S; ++J)
+                for (int32 I = 0; I < S; ++I)
                 {
-                    const int32 Idx = J * Side + I;
-                    const FVector3d Dir = ToD(key_direction(tile_vertex_key(K, I, J))).GetSafeNormal();
-                    const double Wl = L.liquid_level_m[Idx] - (1.0 - L.wet[Idx]) * 150.0;
+                    const int32 Idx = J * S + I;
+                    const FVector3d Dir = Lerp2([&](int32 C) { return CDir[C]; }, I, J).GetSafeNormal();
+                    const double Surface = Lerp2([&](int32 C) { return double(L.surface_m[C]); }, I, J);
+                    const double WetV = Lerp2([&](int32 C) { return double(L.wet[C]); }, I, J);
+                    const double Wl = Lerp2([&](int32 C) { return double(L.liquid_level_m[C]); }, I, J) - (1.0 - WetV) * 150.0;
                     // Water is drawn as its surface where it lies above the ground (a stand-in
                     // until the liquids layer renders as its own surface).
                     const FVector3d Flat = Local(Dir * R) / 100.0;  // Metres east/north of the patch centre.
-                    const double Ground = L.surface_m[Idx] + RegionAt(Flat.X, Flat.Y);
-                    const double H = (L.wet[Idx] > 0.0f && Wl > Ground) ? Wl : Ground;
-                    Height[Idx] = Ground; Water[Idx] = Wl; Wet[Idx] = L.wet[Idx];
+                    const double Ground = Surface + RegionAt(Flat.X, Flat.Y);
+                    const double H = (WetV > 0.0 && Wl > Ground) ? Wl : Ground;
+                    Height[Idx] = Ground; Water[Idx] = Wl; Wet[Idx] = WetV;
                     Pos[Idx] = Local(Dir * (R + H));
                     Mesh.AppendVertex(Pos[Idx]);
                     if (H > PeakM) { PeakM = H; PeakLocal = Pos[Idx]; }
                 }
-            for (int32 J = 0; J < Side - 1; ++J)
-                for (int32 I = 0; I < Side - 1; ++I)
+            for (int32 J = 0; J < S - 1; ++J)
+                for (int32 I = 0; I < S - 1; ++I)
                 {
-                    const int32 V0 = J * Side + I, V1 = V0 + 1, V2 = V0 + Side, V3 = V2 + 1;
+                    const int32 V0 = J * S + I, V1 = V0 + 1, V2 = V0 + S, V3 = V2 + 1;
                     Mesh.AppendTriangle(V0, V2, V1);
                     Mesh.AppendTriangle(V1, V2, V3);
                 }
@@ -305,13 +361,13 @@ void RunSpike(const TArray<FString>& Args)
             UE::Geometry::FDynamicMeshNormalOverlay* Normals = Mesh.Attributes()->PrimaryNormals();
             UE::Geometry::FDynamicMeshColorOverlay* Colors = Mesh.Attributes()->PrimaryColors();
             TArray<int32> NormalIds, ColorIds;
-            NormalIds.SetNum(Side * Side); ColorIds.SetNum(Side * Side);
-            for (int32 J = 0; J < Side; ++J)
-                for (int32 I = 0; I < Side; ++I)
+            NormalIds.SetNum(S * S); ColorIds.SetNum(S * S);
+            for (int32 J = 0; J < S; ++J)
+                for (int32 I = 0; I < S; ++I)
                 {
-                    const int32 Idx = J * Side + I;
-                    const FVector3d Dx = Pos[J * Side + FMath::Min(I + 1, Side - 1)] - Pos[J * Side + FMath::Max(I - 1, 0)];
-                    const FVector3d Dy = Pos[FMath::Min(J + 1, Side - 1) * Side + I] - Pos[FMath::Max(J - 1, 0) * Side + I];
+                    const int32 Idx = J * S + I;
+                    const FVector3d Dx = Pos[J * S + FMath::Min(I + 1, S - 1)] - Pos[J * S + FMath::Max(I - 1, 0)];
+                    const FVector3d Dy = Pos[FMath::Min(J + 1, S - 1) * S + I] - Pos[FMath::Max(J - 1, 0) * S + I];
                     FVector3d Nrm = FVector3d::CrossProduct(Dx, Dy).GetSafeNormal();
                     if (Nrm.Z < 0) Nrm = -Nrm;
                     NormalIds[Idx] = Normals->AppendElement(FVector3f(Nrm));
