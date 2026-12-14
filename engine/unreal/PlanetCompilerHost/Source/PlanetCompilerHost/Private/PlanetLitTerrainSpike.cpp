@@ -31,6 +31,12 @@
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDotProduct.h"
+#include "Materials/MaterialExpressionNormalize.h"
+#include "Materials/MaterialExpressionPixelDepth.h"
+#include "Materials/MaterialExpressionSubtract.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
@@ -130,17 +136,28 @@ UMaterial* GetRockSurface()
     // Gradient noise in 0..1 at a world position scaled per axis (metres in, features of 1/Scale m).
     auto* Wp = Add(NewObject<UMaterialExpressionWorldPosition>(Mat));
     auto* Metres = Mul(Wp, nullptr, 0.01f);
-    auto Noise = [&](UMaterialExpression* Pos, float Scale, int32 Levels) {
+    auto NoiseF = [&](UMaterialExpression* Pos, float Scale, int32 Levels, ENoiseFunction Fn, bool bTurb) {
         auto* N = Add(NewObject<UMaterialExpressionNoise>(Mat));
         N->Position.Connect(0, Pos);
         N->Scale = Scale;
         N->Levels = Levels;
         N->Quality = 1;
-        N->NoiseFunction = NOISEFUNCTION_GradientALU;
+        N->NoiseFunction = Fn;
         N->OutputMin = 0.0f;
         N->OutputMax = 1.0f;
-        N->bTurbulence = false;
+        N->bTurbulence = bTurb;
         return N;
+    };
+    auto Noise = [&](UMaterialExpression* Pos, float Scale, int32 Levels) { return NoiseF(Pos, Scale, Levels, NOISEFUNCTION_GradientALU, false); };
+    auto Sum = [&](UMaterialExpression* A, UMaterialExpression* B) {
+        auto* E = Add(NewObject<UMaterialExpressionAdd>(Mat));
+        E->A.Connect(0, A); E->B.Connect(0, B);
+        return E;
+    };
+    auto Sub = [&](UMaterialExpression* A, UMaterialExpression* B) {
+        auto* E = Add(NewObject<UMaterialExpressionSubtract>(Mat));
+        E->A.Connect(0, A); E->B.Connect(0, B);
+        return E;
     };
     // First Mac run: 3 m speckle and 40x-squashed strata aliased into horizontal streaks over
     // every slope ("brushed metal") at valley distance. Coarser speckle, strata squashed 6x.
@@ -156,7 +173,82 @@ UMaterial* GetRockSurface()
     T2->A.Connect(0, T1); T2->B.Connect(0, Mul(Fine, nullptr, 0.15f));
     auto* Tone = Add(NewObject<UMaterialExpressionSaturate>(Mat));
     Tone->Input.Connect(0, T2);
-    auto* Rock = Lerp(Const3(0.045f, 0.042f, 0.038f), Const3(0.19f, 0.175f, 0.155f), Tone);
+    // Fractured rock (custom HLSL), previewed offline before each Mac run. Three octaves (9 m,
+    // 3 m, 1 m) of domain-warped Voronoi cells flattened 1.8x vertically, each cell one planar
+    // facet with its own tilt and tone, plus a 0.3-1.2 m roughness gradient. Tried and dropped:
+    // noise gradients over Voronoi distance (uniform rounded cells, "hammered metal"); facets
+    // with dark joint lines (crazy paving); three joint-set ledges (a woven grid). No functions
+    // (macros only): glslang rejects methods of a struct local to the node's function.
+    // Output: xyz = slope vector to bend the normal by, w = albedo factor.
+    auto* Frac = Add(NewObject<UMaterialExpressionCustom>(Mat));
+    Frac->OutputType = CMOT_Float4;
+    Frac->Description = TEXT("FracturedRock");
+    Frac->Inputs.Empty();
+    {
+        FCustomInput In;
+        In.InputName = TEXT("P");
+        In.Input.Connect(0, Metres);
+        Frac->Inputs.Add(In);
+    }
+    Frac->Code = TEXT(R"HLSL(
+#define ROCK_HASH(ID, SALT, OUT) { uint3 v_ = uint3((ID) + (SALT)) * 1664525u + 1013904223u; \
+    v_.x += v_.y * v_.z; v_.y += v_.z * v_.x; v_.z += v_.x * v_.y; v_ ^= v_ >> 16u; \
+    v_.x += v_.y * v_.z; v_.y += v_.z * v_.x; v_.z += v_.x * v_.y; OUT = float3(v_) * (1.0 / 4294967295.0); }
+#define ROCK_NOISE3(PIN, SALT, OUT) { float3 p_ = (PIN); float3 i_ = floor(p_), f_ = p_ - i_, u_ = f_ * f_ * (3.0 - 2.0 * f_); OUT = 0; \
+    for (int k_ = 0; k_ < 8; ++k_) { int3 c_ = int3(k_ & 1, (k_ >> 1) & 1, k_ >> 2); float3 w_ = lerp(1.0 - u_, u_, float3(c_)); \
+    float3 h_; ROCK_HASH(int3(i_) + c_, (SALT), h_) OUT += w_.x * w_.y * w_.z * (h_ * 2.0 - 1.0); } }
+float3 G = 0;
+float tone = 0.0;
+const float S[3] = { 9.0, 3.0, 1.0 };
+const float A[3] = { 1.0, 0.5, 0.25 };
+for (int o = 0; o < 3; ++o)
+{
+    // Warped, vertically squashed Voronoi: each cell one planar facet with its own tilt.
+    float3 warp;
+    ROCK_NOISE3(P / (S[o] * 1.5), 90 + o, warp)
+    float3 q = P / S[o] + 0.4 * warp;
+    q.z *= 1.8;
+    float3 iq = floor(q), fq = q - iq;
+    float f1 = 1e9;
+    int3 best = int3(0, 0, 0);
+    for (int k = 0; k < 27; ++k)
+    {
+        int3 c = int3(k % 3, (k / 3) % 3, k / 9) - 1;
+        int3 id = int3(iq) + c;
+        float3 h;
+        ROCK_HASH(id, 1048576 + o * 7919, h)
+        float3 d = float3(c) + h - fq;
+        float dd = dot(d, d);
+        if (dd < f1) { f1 = dd; best = id; }
+    }
+    float3 r;
+    ROCK_HASH(best, 2097152 + o * 104729, r)
+    r = r * 2.0 - 1.0;
+    G += A[o] * 0.9 * r;
+    tone += A[o] * 0.25 * r.x;
+}
+// Surface roughness: gradient of a small fBm by forward differences (5 cm).
+float4 fb = 0;
+for (int e = 0; e < 4; ++e)
+{
+    float3 pe = P + 0.05 * float3(e == 1, e == 2, e == 3);
+    float3 n1, n2, n3;
+    ROCK_NOISE3(pe / 1.2, 200, n1)
+    ROCK_NOISE3(pe / 0.6, 201, n2)
+    ROCK_NOISE3(pe / 0.3, 202, n3)
+    fb[e] = n1.x + 0.5 * n2.x + 0.25 * n3.x;
+}
+G += 0.12 * (fb.yzw - fb.x) / 0.05;
+return float4(G, saturate(0.75 + tone + 0.15 * fb.x));
+)HLSL");
+    auto* Grad = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    Grad->Input.Connect(0, Frac);
+    Grad->R = Grad->G = Grad->B = true; Grad->A = false;
+    auto* Hp = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    Hp->Input.Connect(0, Frac);
+    Hp->A = true; Hp->R = Hp->G = Hp->B = false;
+    auto* Rock = Mul(Lerp(Const3(0.045f, 0.042f, 0.038f), Const3(0.19f, 0.175f, 0.155f), Tone),
+                     Lerp(Const3(0.4f, 0.4f, 0.4f), Const3(1.3f, 1.3f, 1.3f), Hp));
     auto* Grass = Lerp(Const3(0.035f, 0.07f, 0.025f), Const3(0.11f, 0.11f, 0.05f), Broad);
     auto* Snow = Lerp(Const3(0.70f, 0.72f, 0.76f), Const3(0.88f, 0.90f, 0.93f), Fine);
     auto* Wet = Const3(0.06f, 0.06f, 0.05f);
@@ -169,6 +261,25 @@ UMaterial* GetRockSurface()
     auto* RoughR = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
     RoughR->Input.Connect(0, Rough);
     RoughR->R = true; RoughR->G = RoughR->B = RoughR->A = false;
+    // Perturbed world-space normal: N - k * (gradient minus its part along N), on rock only
+    // (vertex colour R), fading out by 600 m so the fine terms never alias into streaks.
+    auto* Nv = Add(NewObject<UMaterialExpressionVertexNormalWS>(Mat));
+    auto* Along = Add(NewObject<UMaterialExpressionDotProduct>(Mat));
+    Along->A.Connect(0, Grad); Along->B.Connect(0, Nv);
+    UMaterialExpression* Tangential = Sub(Grad, Mul(Nv, Along));
+    auto* Depth = Add(NewObject<UMaterialExpressionPixelDepth>(Mat));
+    auto* Near = Add(NewObject<UMaterialExpressionSaturate>(Mat));
+    Near->Input.Connect(0, Sum(Mul(Depth, nullptr, -1.0f / 60000.0f), Const3(1, 1, 1)));  // Depth in cm.
+    auto* NearR = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    NearR->Input.Connect(0, Near);
+    NearR->R = true; NearR->G = NearR->B = NearR->A = false;
+    auto* RockW = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    RockW->Input.Connect(0, Vc);
+    RockW->R = true; RockW->G = RockW->B = RockW->A = false;
+    auto* Nn = Add(NewObject<UMaterialExpressionNormalize>(Mat));
+    Nn->VectorInput.Connect(0, Sub(Nv, Mul(Tangential, Mul(NearR, RockW))));
+    Mat->bTangentSpaceNormal = false;
+    Mat->GetEditorOnlyData()->Normal.Connect(0, Nn);
     Mat->GetEditorOnlyData()->BaseColor.Connect(0, Base);
     Mat->GetEditorOnlyData()->Roughness.Connect(0, RoughR);
     Mat->bUsedWithStaticLighting = false;
