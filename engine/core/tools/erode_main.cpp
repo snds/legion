@@ -3,6 +3,7 @@
 //   planet-erode --out DIR [--size 1024] [--spacing 53] [--seed 1] [--glacial-steps 30]
 //                [--ela 2200] [--gullies 1] [--window 256] [--belt 0] [--gpu-shaped 0]
 //                [--lakes 1] [--erodibility 1.4e-5] [--dump-step S --dump-dir D]
+//                [--refine-cells C [--refine-factor 8] [--refine-steps 100] [--belt-glacial-steps 0]]
 // Outputs: height.f64 (row-major doubles), ice.f64, hillshade.pgm, stats.json.
 #include "planet/erosion.hpp"
 
@@ -43,6 +44,7 @@ int main(int argc, char** argv) {
   bool gullies = true;
   int window = 256;
   int dump_step = -2;
+  int refine_cells = 0, refine_factor = 8, refine_steps = 100, belt_glacial = 0;
   std::filesystem::path dump_dir;
   for (int i = 1; i + 1 < argc; i += 2) {
     const std::string k = argv[i], v = argv[i + 1];
@@ -61,6 +63,13 @@ int main(int argc, char** argv) {
     else if (k == "--lakes") p.glacial_lakes = v != "0";
     else if (k == "--erodibility") p.erodibility = std::stod(v);
     else if (k == "--overdeepening") p.overdeepening_m = std::stod(v);
+    else if (k == "--diffusivity") p.diffusivity_m2_per_yr = std::stod(v);
+    else if (k == "--critical") p.critical_slope_deg = std::stod(v);
+    else if (k == "--glacial-erodibility") p.glacial_erodibility = std::stod(v);
+    else if (k == "--refine-cells") refine_cells = std::stoi(v);
+    else if (k == "--refine-factor") refine_factor = std::stoi(v);
+    else if (k == "--refine-steps") refine_steps = std::stoi(v);
+    else if (k == "--belt-glacial-steps") belt_glacial = std::stoi(v);
     else if (k == "--dump-step") dump_step = std::stoi(v);
     else if (k == "--dump-dir") dump_dir = v;
   }
@@ -83,7 +92,24 @@ int main(int argc, char** argv) {
          << ",\"slope_neighbours\":" << p.slope_neighbours << ",\"ela_m\":" << p.ela_m << ",\"ice_coarsen\":" << p.ice_coarsen
          << ",\"ice_iterations\":" << (dump_step == p.fluvial_steps ? 20000 : 3000) << ",\"glacial_erodibility\":" << p.glacial_erodibility << "}\n";
   }
-  Result r = erode_region(p, hook);
+  Result r;
+  if (refine_cells > 0) {
+    // Two-scale: this run's grid is the belt; then the centre square, refine_cells coarse
+    // cells across, is refined refine_factor times with refine_steps river steps.
+    Params belt = p;
+    belt.glacial_steps = belt_glacial;
+    const Result b = erode_region(belt);
+    std::filesystem::create_directories(out / "belt");
+    write_doubles(out / "belt" / "height.f64", b.height_m);
+    write_hillshade(out / "belt" / "hillshade.pgm", b.height_m, b.size, b.spacing_m);
+    std::cout << "belt: " << b.size << " cells at " << b.spacing_m << " m, " << b.fluvial_seconds + b.glacial_seconds << " s\n";
+    Params region = p;
+    region.fluvial_steps = refine_steps;
+    const int x0 = (b.size - refine_cells) / 2;
+    r = refine_region(b, x0, x0, refine_cells, refine_factor, region);
+  } else {
+    r = erode_region(p, hook);
+  }
   const ReliefStats before = relief_stats(r.height_m, r.size, r.spacing_m, window);
   if (gullies) add_gullies(r.height_m, r.size, r.spacing_m);
   const ReliefStats st = relief_stats(r.height_m, r.size, r.spacing_m, window);

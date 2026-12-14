@@ -253,8 +253,10 @@ struct Kernels {
 
   // Single-receiver drainage area by pointer doubling: after round k each cell holds the
   // cells within 2^k steps upstream. Integer counts, so the order of the sums cannot matter.
-  void area(const std::vector<int>& receiver, std::vector<double>& out) {
+  void area(const std::vector<int>& receiver, std::vector<double>& out, const std::vector<double>& inflow) {
     cnt.assign(n, 1);
+    if (!inflow.empty())
+      for (int i = 0; i < n; ++i) cnt[i] += static_cast<std::int64_t>(std::round(inflow[i]));
     cnt2.resize(n);
     for (int i = 0; i < n; ++i) anc[i] = receiver[i] != i ? receiver[i] : -1;
     int rounds = 0;
@@ -403,7 +405,7 @@ Result erode_region(const Params& p, const StageHook& hook) {
       double amp = p.initial_relief_m, z = p.initial_relief_m;
       std::uint32_t o = 0;
       for (double wl = 8000.0; wl > 200.0; wl *= 0.5, ++o, amp *= 0.55) z += amp * value_noise(xm, ym, wl, o, p.seed);
-      h[i] = z;
+      h[i] = p.initial_height_m.empty() ? z : p.initial_height_m[i] + (z - p.initial_relief_m);
       uplift[i] = p.uplift_m_per_yr * (1.0 + p.uplift_variation * value_noise(xm, ym, 15000.0, 99, p.seed));
       if (p.belt_width_m > 0) {
         const double a = p.belt_angle_deg * std::numbers::pi / 180.0, half = 0.5 * g.n * g.dx;
@@ -412,6 +414,7 @@ Result erode_region(const Params& p, const StageHook& hook) {
         const double q = across / p.belt_width_m;
         uplift[i] *= p.belt_floor + (1.0 - p.belt_floor) * std::exp(-q * q);
       }
+      if (!p.uplift_field_m_per_yr.empty()) uplift[i] = p.uplift_field_m_per_yr[i];
       double unit_erod = 1.0, unit_strength = 1.0;
       if (p.rock_unit_m > 0) {
         // Voronoi rock units: each block its own hardness; contacts between blocks are weaker.
@@ -462,6 +465,8 @@ Result erode_region(const Params& p, const StageHook& hook) {
   emit(-1, "uplift_rate", uplift);
   emit(-1, "erodibility", erod);
   emit(-1, "strength", strength);
+  if (!p.inflow_cells.empty()) emit(-1, "inflow", p.inflow_cells);
+  r.uplift_m_per_yr = uplift;
   const int total = p.fluvial_steps + p.glacial_steps;
   auto t0 = std::chrono::steady_clock::now();
   for (int s = 0; s < total; ++s) {
@@ -518,7 +523,7 @@ Result erode_region(const Params& p, const StageHook& hook) {
     emit_int(s, "lake", lake);
     emit(s, "filled", h);
     if (p.gpu_shaped) {
-      kern.area(receiver, area);
+      kern.area(receiver, area, p.inflow_cells);
       for (int i = 0; i < n; ++i)
         next[i] = receiver[i] == i ? 0.0 : p.erodibility * erod[i] * dt * std::pow(area[i], p.area_exponent) / rdist[i];
       kern.incise(h, receiver, next, fill, lake);
@@ -545,7 +550,7 @@ Result erode_region(const Params& p, const StageHook& hook) {
         }
       }
       // Single-receiver drainage area, upstream first.
-      std::fill(area.begin(), area.end(), g.dx * g.dx);
+      for (int i = 0; i < n; ++i) area[i] = g.dx * g.dx * (1.0 + (p.inflow_cells.empty() ? 0.0 : std::round(p.inflow_cells[i])));
       for (auto it = stack.rbegin(); it != stack.rend(); ++it)
         if (receiver[*it] != *it) area[receiver[*it]] += area[*it];
       // Implicit stream power along the tree.
@@ -708,6 +713,79 @@ ReliefStats relief_stats(const std::vector<double>& z, int size, double spacing_
   st.slope_p90_deg = slopes[static_cast<std::size_t>(0.9 * count)];
   st.hypsometric_integral = (sum / count - lo) / std::max(1e-9, hi - lo);
   return st;
+}
+
+}  // namespace planet::erosion
+
+namespace planet::erosion {
+
+Result refine_region(const Result& belt, int x0, int y0, int cells, int factor, Params fine) {
+  const int nc = belt.size, nf = cells * factor;
+  const double dxc = belt.spacing_m, dxf = dxc / factor;
+  fine.size = nf;
+  fine.spacing_m = dxf;
+  const auto at = [&](const std::vector<double>& v, int x, int y) {
+    return v[static_cast<std::size_t>(std::clamp(y, 0, nc - 1)) * nc + std::clamp(x, 0, nc - 1)];
+  };
+  // Catmull-Rom (heights) and bilinear (uplift) at a point in coarse-cell coordinates.
+  const auto cubic = [](double a, double b, double c, double d, double t) {
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+  };
+  const auto sample_cubic = [&](const std::vector<double>& v, double fx, double fy) {
+    const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
+    const double tx = fx - ix, ty = fy - iy;
+    double row[4];
+    for (int j = 0; j < 4; ++j)
+      row[j] = cubic(at(v, ix - 1, iy - 1 + j), at(v, ix, iy - 1 + j), at(v, ix + 1, iy - 1 + j), at(v, ix + 2, iy - 1 + j), tx);
+    return cubic(row[0], row[1], row[2], row[3], ty);
+  };
+  const auto sample_linear = [&](const std::vector<double>& v, double fx, double fy) {
+    const int ix = static_cast<int>(std::floor(fx)), iy = static_cast<int>(std::floor(fy));
+    const double tx = fx - ix, ty = fy - iy;
+    return (1 - ty) * ((1 - tx) * at(v, ix, iy) + tx * at(v, ix + 1, iy)) + ty * ((1 - tx) * at(v, ix, iy + 1) + tx * at(v, ix + 1, iy + 1));
+  };
+  const std::size_t n = static_cast<std::size_t>(nf) * nf;
+  fine.initial_height_m.assign(n, 0.0);
+  fine.uplift_field_m_per_yr.assign(n, 0.0);
+  fine.inflow_cells.assign(n, 0.0);
+  for (int y = 0; y < nf; ++y)
+    for (int x = 0; x < nf; ++x) {
+      // Fine cell centre in coarse-cell coordinates (coarse cell centres at integers).
+      const double fx = x0 + (x + 0.5) / factor - 0.5, fy = y0 + (y + 0.5) / factor - 0.5;
+      const std::size_t i = static_cast<std::size_t>(y) * nf + x;
+      fine.initial_height_m[i] = sample_cubic(belt.height_m, fx, fy);
+      fine.uplift_field_m_per_yr[i] = sample_linear(belt.uplift_m_per_yr, fx, fy);
+    }
+  // Belt rivers flowing in: each belt cell outside the square whose steepest descent (on the
+  // depression-filled belt) enters it hands its drainage area to the fine cell one step inside
+  // the edge where it crosses.
+  const Grid gc{nc, dxc};
+  std::vector<double> filled = belt.height_m;
+  fill_depressions(gc, filled, 1e-3);
+  const auto inside = [&](int x, int y) { return x >= x0 && y >= y0 && x < x0 + cells && y < y0 + cells; };
+  for (int y = 1; y < nc - 1; ++y)
+    for (int x = 1; x < nc - 1; ++x) {
+      if (inside(x, y)) continue;
+      const int i = gc.id(x, y);
+      int best = -1;
+      double drop = 0;
+      for (int k = 0; k < 8; ++k) {
+        const double d = (filled[i] - filled[gc.id(x + kOX[k], y + kOY[k])]) / gc.step(k);
+        if (d > drop) { drop = d; best = k; }
+      }
+      if (best < 0 || !inside(x + kOX[best], y + kOY[best])) continue;
+      // Entry point: the receiver's fine block, on the side facing the donor, one cell in.
+      const int rx = x + kOX[best] - x0, ry = y + kOY[best] - y0;
+      int fxi = rx * factor + factor / 2, fyi = ry * factor + factor / 2;
+      if (kOX[best] > 0) fxi = rx * factor;
+      if (kOX[best] < 0) fxi = rx * factor + factor - 1;
+      if (kOY[best] > 0) fyi = ry * factor;
+      if (kOY[best] < 0) fyi = ry * factor + factor - 1;
+      fxi = std::clamp(fxi, 1, nf - 2);
+      fyi = std::clamp(fyi, 1, nf - 2);
+      fine.inflow_cells[static_cast<std::size_t>(fyi) * nf + fxi] += belt.drainage_m2[static_cast<std::size_t>(i)] / (dxf * dxf);
+    }
+  return erode_region(fine);
 }
 
 }  // namespace planet::erosion

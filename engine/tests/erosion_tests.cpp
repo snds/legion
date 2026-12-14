@@ -230,6 +230,44 @@ void glacial_lakes_are_bounded() {
   check(deepest < 320.0, "glacial overdeepening stops near 300 m");
   check(none == 0.0, "sediment-filled run reports no lakes");
 }
+
+// Two-scale bake: a refined square of a coarse belt keeps the belt's shape (correlated with
+// the upsampled belt), receives the belt's rivers across its edges, and so drains far more
+// area through its largest valley than a stand-alone region of the same size. Planted: the
+// same square with no inflow.
+void refined_region_inherits_belt() {
+  Params belt = small();
+  belt.size = 96;
+  belt.spacing_m = 424.0;
+  belt.belt_width_m = 10000.0;
+  belt.glacial_steps = 0;
+  belt.fluvial_steps = 80;
+  const Result b = erode_region(belt);
+  Params fine = small();
+  fine.fluvial_steps = 20;
+  fine.glacial_steps = 0;
+  const Result r = refine_region(b, 40, 40, 16, 8, fine);
+  Params stand = fine;
+  stand.size = 128;
+  stand.spacing_m = 53.0;
+  const Result s = erode_region(stand);
+  const double cell = 53.0 * 53.0;
+  const double big_r = *std::max_element(r.drainage_m2.begin(), r.drainage_m2.end()) / cell;
+  const double big_s = *std::max_element(s.drainage_m2.begin(), s.drainage_m2.end()) / cell;
+  // Correlation with the belt surface over the square.
+  double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  const int n = r.size;
+  for (int y = 0; y < n; ++y)
+    for (int x = 0; x < n; ++x) {
+      const int cx = 40 + x / 8, cy = 40 + y / 8;
+      const double a = b.height_m[static_cast<std::size_t>(cy) * b.size + cx], c = r.height_m[static_cast<std::size_t>(y) * n + x];
+      sx += a; sy += c; sxx += a * a; syy += c * c; sxy += a * c;
+    }
+  const double m = double(n) * n, corr = (sxy - sx * sy / m) / std::sqrt((sxx - sx * sx / m) * (syy - sy * sy / m));
+  std::cout << "refined region: largest catchment " << big_r << " cells (stand-alone " << big_s << "), correlation with belt " << corr << '\n';
+  check(big_r > 2.0 * big_s, "belt rivers flow into the refined region");
+  check(corr > 0.8, "refined region keeps the belt's ranges and valleys");
+}
 }  // namespace
 
 int main() {
@@ -240,6 +278,7 @@ int main() {
   gullies_follow_slope();
   gpu_shaped_matches_reference();
   glacial_lakes_are_bounded();
+  refined_region_inherits_belt();
   if (failures == 0) std::cout << "erosion-api: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

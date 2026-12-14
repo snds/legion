@@ -162,6 +162,7 @@ def setup(gpu, f, n):
     gpu.put("Uplift", f["uplift_rate"].astype(np.float32))
     gpu.put("Erod", f["erodibility"].astype(np.float32))
     gpu.put("Strength", f["strength"].astype(np.float32))
+    gpu.put("Inflow", np.round(f["inflow"]).astype(np.uint32) if "inflow" in f else zu())
 
 
 # Stage runners: each leaves its result in the named buffer and returns pass counts.

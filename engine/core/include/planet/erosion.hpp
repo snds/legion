@@ -76,6 +76,10 @@ struct Params {
   // integer cell counts; river incision = the implicit solve as affine maps composed by
   // pointer jumping (Jain et al. 2024); slope limit = iteration to the same fixed point.
   bool gpu_shaped = false;
+  // Nesting (refine_region fills these): start from this surface instead of low noise (the
+  // noise is added on top), use this uplift field, and add this many cells of drainage area
+  // flowing in from outside at each cell. Empty: not used.
+  std::vector<double> initial_height_m, uplift_field_m_per_yr, inflow_cells;
 };
 
 // Passes the GPU-shaped kernels needed (per step: the largest; totals over the run).
@@ -91,6 +95,7 @@ struct Result {
   std::vector<double> drainage_m2; // Upslope area at the last step.
   std::vector<double> ice_m;       // Ice thickness at the end of the glacial phase.
   std::vector<double> lake_m;      // Lake depth over the final bedrock (glacial_lakes).
+  std::vector<double> uplift_m_per_yr;
   double fluvial_seconds = 0.0, glacial_seconds = 0.0;
   KernelCounts kernels;  // gpu_shaped runs only.
 };
@@ -104,6 +109,15 @@ struct Result {
 // (size/ice_coarsen)^2), slide (m/yr), ice (m) and glaciated, then diffused, limited.
 using StageHook = std::function<void(int step, std::string_view stage, const std::vector<double>& values)>;
 [[nodiscard]] Result erode_region(const Params& params, const StageHook& hook);
+
+// Two-scale bake. Real main valleys drain whole ranges, hundreds of kilometres long, so a
+// single region never grows them. First erode the whole belt coarsely (erode_region on a
+// coarse grid), then refine one square of it: the region starts from the belt surface
+// (Catmull-Rom upsampled, plus fine noise), keeps the belt's uplift, holds its edges at the
+// belt's heights, and receives the belt's drainage where belt rivers flow in across its edges.
+// x0, y0, cells: the square, in coarse cells; factor: fine cells per coarse cell. fine holds
+// the erosion settings for the region (size and spacing are set from the arguments).
+[[nodiscard]] Result refine_region(const Result& belt, int x0, int y0, int cells, int factor, Params fine);
 
 // Limit every slope to tan(critical) * strength[i] (per cell, 1 = nominal), lowest cells first.
 // neighbours: 8 or 16.

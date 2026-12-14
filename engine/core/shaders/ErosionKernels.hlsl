@@ -60,6 +60,7 @@ RWStructuredBuffer<float> Uplift;   // m/yr.
 RWStructuredBuffer<float> Erod;     // Erodibility factor.
 RWStructuredBuffer<float> Strength; // Critical-slope factor.
 RWStructuredBuffer<uint> Flag;      // [0]: something changed this pass.
+RWStructuredBuffer<uint> Inflow;    // Cells of drainage flowing in from outside (two-scale bake).
 RWStructuredBuffer<float> Bed;      // Ice grid: block-mean bed.
 RWStructuredBuffer<float> Ice;      // Ice grid: thickness (warm-started across steps).
 RWStructuredBuffer<float> Ice2;
@@ -177,7 +178,7 @@ float Unit01(uint a, uint b, uint c, uint d) { return float(Mix(a, b, c, d) & 0x
 
 [numthreads(64, 1, 1)] void AreaInitCS(uint3 id : SV_DispatchThreadID) {
   CELL(id)
-  Cnt[i] = 1;
+  Cnt[i] = 1 + Inflow[i];
   Anc[i] = Rcv[i] != int(i) ? Rcv[i] : -1;
 }
 
