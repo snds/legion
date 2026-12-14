@@ -31,6 +31,7 @@
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionPixelDepth.h"
@@ -158,20 +159,6 @@ UMaterial* GetRockSurface()
         E->A.Connect(0, A); E->B.Connect(0, B);
         return E;
     };
-    auto Append = [&](UMaterialExpression* A, UMaterialExpression* B) {
-        auto* E = Add(NewObject<UMaterialExpressionAppendVector>(Mat));
-        E->A.Connect(0, A); E->B.Connect(0, B);
-        return E;
-    };
-    // Rock relief height (0..1, about RockReliefM metres): Voronoi blocks ~6 m (fractured
-    // faces with sharp joints), turbulent cracks ~2 m, grain ~0.5 m. Drawn as normal detail,
-    // not geometry: the mesh is 24 m, and geometric noise read as swirls.
-    auto RockHeight = [&](UMaterialExpression* P) {
-        UMaterialExpression* Blocks = NoiseF(P, 1.0f / 6.0f, 2, NOISEFUNCTION_VoronoiALU, false);
-        UMaterialExpression* Cracks = NoiseF(P, 1.0f / 2.0f, 3, NOISEFUNCTION_GradientALU, true);
-        UMaterialExpression* Grain = NoiseF(P, 1.0f / 0.5f, 2, NOISEFUNCTION_GradientALU, false);
-        return Sum(Sum(Mul(Blocks, nullptr, 0.6f), Mul(Cracks, nullptr, 0.3f)), Mul(Grain, nullptr, 0.1f));
-    };
     // First Mac run: 3 m speckle and 40x-squashed strata aliased into horizontal streaks over
     // every slope ("brushed metal") at valley distance. Coarser speckle, strata squashed 6x.
     auto* Broad = Noise(Metres, 1.0f / 80.0f, 4);
@@ -186,16 +173,82 @@ UMaterial* GetRockSurface()
     T2->A.Connect(0, T1); T2->B.Connect(0, Mul(Fine, nullptr, 0.15f));
     auto* Tone = Add(NewObject<UMaterialExpressionSaturate>(Mat));
     Tone->Input.Connect(0, T2);
-    // Relief and its gradient by forward differences (eps 0.2 m) in world space.
-    constexpr float Eps = 0.2f, RockReliefM = 1.5f;
-    UMaterialExpression* Hp = RockHeight(Metres);
-    UMaterialExpression* Hx = RockHeight(Sum(Metres, Const3(Eps, 0, 0)));
-    UMaterialExpression* Hy = RockHeight(Sum(Metres, Const3(0, Eps, 0)));
-    UMaterialExpression* Hz = RockHeight(Sum(Metres, Const3(0, 0, Eps)));
-    UMaterialExpression* Grad = Mul(Append(Append(Sub(Hx, Hp), Sub(Hy, Hp)), Sub(Hz, Hp)), nullptr, RockReliefM / Eps);
-    // Cavities and joints darker, block faces lighter.
+    // Fractured rock (custom HLSL), previewed offline before each Mac run. Three octaves (9 m,
+    // 3 m, 1 m) of domain-warped Voronoi cells flattened 1.8x vertically, each cell one planar
+    // facet with its own tilt and tone, plus a 0.3-1.2 m roughness gradient. Tried and dropped:
+    // noise gradients over Voronoi distance (uniform rounded cells, "hammered metal"); facets
+    // with dark joint lines (crazy paving); three joint-set ledges (a woven grid). No functions
+    // (macros only): glslang rejects methods of a struct local to the node's function.
+    // Output: xyz = slope vector to bend the normal by, w = albedo factor.
+    auto* Frac = Add(NewObject<UMaterialExpressionCustom>(Mat));
+    Frac->OutputType = CMOT_Float4;
+    Frac->Description = TEXT("FracturedRock");
+    Frac->Inputs.Empty();
+    {
+        FCustomInput In;
+        In.InputName = TEXT("P");
+        In.Input.Connect(0, Metres);
+        Frac->Inputs.Add(In);
+    }
+    Frac->Code = TEXT(R"HLSL(
+#define ROCK_HASH(ID, SALT, OUT) { uint3 v_ = uint3((ID) + (SALT)) * 1664525u + 1013904223u; \
+    v_.x += v_.y * v_.z; v_.y += v_.z * v_.x; v_.z += v_.x * v_.y; v_ ^= v_ >> 16u; \
+    v_.x += v_.y * v_.z; v_.y += v_.z * v_.x; v_.z += v_.x * v_.y; OUT = float3(v_) * (1.0 / 4294967295.0); }
+#define ROCK_NOISE3(PIN, SALT, OUT) { float3 p_ = (PIN); float3 i_ = floor(p_), f_ = p_ - i_, u_ = f_ * f_ * (3.0 - 2.0 * f_); OUT = 0; \
+    for (int k_ = 0; k_ < 8; ++k_) { int3 c_ = int3(k_ & 1, (k_ >> 1) & 1, k_ >> 2); float3 w_ = lerp(1.0 - u_, u_, float3(c_)); \
+    float3 h_; ROCK_HASH(int3(i_) + c_, (SALT), h_) OUT += w_.x * w_.y * w_.z * (h_ * 2.0 - 1.0); } }
+float3 G = 0;
+float tone = 0.0;
+const float S[3] = { 9.0, 3.0, 1.0 };
+const float A[3] = { 1.0, 0.5, 0.25 };
+for (int o = 0; o < 3; ++o)
+{
+    // Warped, vertically squashed Voronoi: each cell one planar facet with its own tilt.
+    float3 warp;
+    ROCK_NOISE3(P / (S[o] * 1.5), 90 + o, warp)
+    float3 q = P / S[o] + 0.4 * warp;
+    q.z *= 1.8;
+    float3 iq = floor(q), fq = q - iq;
+    float f1 = 1e9;
+    int3 best = int3(0, 0, 0);
+    for (int k = 0; k < 27; ++k)
+    {
+        int3 c = int3(k % 3, (k / 3) % 3, k / 9) - 1;
+        int3 id = int3(iq) + c;
+        float3 h;
+        ROCK_HASH(id, 1048576 + o * 7919, h)
+        float3 d = float3(c) + h - fq;
+        float dd = dot(d, d);
+        if (dd < f1) { f1 = dd; best = id; }
+    }
+    float3 r;
+    ROCK_HASH(best, 2097152 + o * 104729, r)
+    r = r * 2.0 - 1.0;
+    G += A[o] * 0.9 * r;
+    tone += A[o] * 0.25 * r.x;
+}
+// Surface roughness: gradient of a small fBm by forward differences (5 cm).
+float4 fb = 0;
+for (int e = 0; e < 4; ++e)
+{
+    float3 pe = P + 0.05 * float3(e == 1, e == 2, e == 3);
+    float3 n1, n2, n3;
+    ROCK_NOISE3(pe / 1.2, 200, n1)
+    ROCK_NOISE3(pe / 0.6, 201, n2)
+    ROCK_NOISE3(pe / 0.3, 202, n3)
+    fb[e] = n1.x + 0.5 * n2.x + 0.25 * n3.x;
+}
+G += 0.12 * (fb.yzw - fb.x) / 0.05;
+return float4(G, saturate(0.75 + tone + 0.15 * fb.x));
+)HLSL");
+    auto* Grad = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    Grad->Input.Connect(0, Frac);
+    Grad->R = Grad->G = Grad->B = true; Grad->A = false;
+    auto* Hp = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    Hp->Input.Connect(0, Frac);
+    Hp->A = true; Hp->R = Hp->G = Hp->B = false;
     auto* Rock = Mul(Lerp(Const3(0.045f, 0.042f, 0.038f), Const3(0.19f, 0.175f, 0.155f), Tone),
-                     Lerp(Const3(0.5f, 0.5f, 0.5f), Const3(1.25f, 1.25f, 1.25f), Hp));
+                     Lerp(Const3(0.4f, 0.4f, 0.4f), Const3(1.3f, 1.3f, 1.3f), Hp));
     auto* Grass = Lerp(Const3(0.035f, 0.07f, 0.025f), Const3(0.11f, 0.11f, 0.05f), Broad);
     auto* Snow = Lerp(Const3(0.70f, 0.72f, 0.76f), Const3(0.88f, 0.90f, 0.93f), Fine);
     auto* Wet = Const3(0.06f, 0.06f, 0.05f);
