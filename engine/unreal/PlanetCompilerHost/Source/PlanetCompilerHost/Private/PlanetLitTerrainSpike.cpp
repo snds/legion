@@ -26,7 +26,16 @@
 #include "Logging/LogMacros.h"
 #include "EngineUtils.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionAdd.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionNoise.h"
+#include "Materials/MaterialExpressionSaturate.h"
+#include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
@@ -52,6 +61,7 @@ TWeakObjectPtr<AActor> Owned;
 TWeakObjectPtr<AActor> OwnedSun;  // The sun is its own light actor (a light component added to the spike actor drew no shadows).
 TArray<TWeakObjectPtr<AActor>> Hidden;  // The level's own sky, sun, clouds, fog and ground, hidden while the spike runs.
 TStrongObjectPtr<UMaterial> LitVertexColor;
+TStrongObjectPtr<UMaterial> RockSurface;
 // "levelsun" option: the open level's own directional light lights the spike instead of a
 // spawned one. Its rotation is kept here and put back when the spike is rebuilt or unloaded.
 TWeakObjectPtr<ADirectionalLight> BorrowedSun;
@@ -88,6 +98,93 @@ UMaterial* GetLitVertexColor()
     Mat->PostEditChange();
     LitVertexColor.Reset(Mat);
     return Mat;
+}
+
+// Option "rockmat": a procedural surface (no image textures). Vertex colour carries weights,
+// not colour: R rock (steep ground), G snow, B wet ground. The material varies each surface
+// by world position: rock gets broad tone patches (~60 m), near-horizontal strata bands and
+// metre-scale speckle; grass gets drier and greener patches; snow a slight grain. This is the
+// first step past the flat "clay" look of one colour per vertex; the same three weights are the
+// slots a scanned material could later fill.
+UMaterial* GetRockSurface()
+{
+    if (RockSurface.IsValid()) return RockSurface.Get();
+    UMaterial* Mat = NewObject<UMaterial>(GetTransientPackage(), TEXT("PlanetSpikeRockSurface"), RF_Transient);
+    auto Add = [&](auto* E) { Mat->GetExpressionCollection().AddExpression(E); return E; };
+    auto Const3 = [&](float R, float G, float B) {
+        auto* C = Add(NewObject<UMaterialExpressionConstant3Vector>(Mat));
+        C->Constant = FLinearColor(R, G, B);
+        return C;
+    };
+    auto Mul = [&](UMaterialExpression* A, UMaterialExpression* B, float ConstB = 1.0f) {
+        auto* M = Add(NewObject<UMaterialExpressionMultiply>(Mat));
+        M->A.Connect(0, A);
+        if (B) M->B.Connect(0, B); else M->ConstB = ConstB;
+        return M;
+    };
+    auto Lerp = [&](UMaterialExpression* A, UMaterialExpression* B, UMaterialExpression* Alpha, int32 AlphaOut = 0) {
+        auto* L = Add(NewObject<UMaterialExpressionLinearInterpolate>(Mat));
+        L->A.Connect(0, A); L->B.Connect(0, B); L->Alpha.Connect(AlphaOut, Alpha);
+        return L;
+    };
+    // Gradient noise in 0..1 at a world position scaled per axis (metres in, features of 1/Scale m).
+    auto* Wp = Add(NewObject<UMaterialExpressionWorldPosition>(Mat));
+    auto* Metres = Mul(Wp, nullptr, 0.01f);
+    auto Noise = [&](UMaterialExpression* Pos, float Scale, int32 Levels) {
+        auto* N = Add(NewObject<UMaterialExpressionNoise>(Mat));
+        N->Position.Connect(0, Pos);
+        N->Scale = Scale;
+        N->Levels = Levels;
+        N->Quality = 1;
+        N->NoiseFunction = NOISEFUNCTION_GradientALU;
+        N->OutputMin = 0.0f;
+        N->OutputMax = 1.0f;
+        N->bTurbulence = false;
+        return N;
+    };
+    auto* Broad = Noise(Metres, 1.0f / 60.0f, 4);
+    auto* Fine = Noise(Metres, 1.0f / 3.0f, 3);
+    // Strata: stretch the noise domain 40x horizontally so it varies mostly with height.
+    auto* Squash = Const3(1.0f / 40.0f, 1.0f / 40.0f, 1.0f);
+    auto* Strata = Noise(Mul(Metres, Squash), 1.0f / 8.0f, 3);
+    // Rock tone = 0.45 broad + 0.35 strata + 0.2 fine, saturated.
+    auto* T1 = Add(NewObject<UMaterialExpressionAdd>(Mat));
+    T1->A.Connect(0, Mul(Broad, nullptr, 0.45f)); T1->B.Connect(0, Mul(Strata, nullptr, 0.35f));
+    auto* T2 = Add(NewObject<UMaterialExpressionAdd>(Mat));
+    T2->A.Connect(0, T1); T2->B.Connect(0, Mul(Fine, nullptr, 0.2f));
+    auto* Tone = Add(NewObject<UMaterialExpressionSaturate>(Mat));
+    Tone->Input.Connect(0, T2);
+    auto* Rock = Lerp(Const3(0.07f, 0.065f, 0.06f), Const3(0.30f, 0.28f, 0.25f), Tone);
+    auto* Grass = Lerp(Const3(0.035f, 0.07f, 0.025f), Const3(0.11f, 0.11f, 0.05f), Broad);
+    auto* Snow = Lerp(Const3(0.70f, 0.72f, 0.76f), Const3(0.88f, 0.90f, 0.93f), Fine);
+    auto* Wet = Const3(0.06f, 0.06f, 0.05f);
+    auto* Vc = Add(NewObject<UMaterialExpressionVertexColor>(Mat));
+    // VertexColor outputs: 0 RGB, 1 R, 2 G, 3 B, 4 A.
+    UMaterialExpression* Base = Lerp(Grass, Rock, Vc, 1);
+    Base = Lerp(Base, Snow, Vc, 2);
+    Base = Lerp(Base, Wet, Vc, 3);
+    auto* Rough = Lerp(Const3(0.9f, 0.9f, 0.9f), Const3(0.6f, 0.6f, 0.6f), Vc, 2);
+    auto* RoughR = Add(NewObject<UMaterialExpressionComponentMask>(Mat));
+    RoughR->Input.Connect(0, Rough);
+    RoughR->R = true; RoughR->G = RoughR->B = RoughR->A = false;
+    Mat->GetEditorOnlyData()->BaseColor.Connect(0, Base);
+    Mat->GetEditorOnlyData()->Roughness.Connect(0, RoughR);
+    Mat->bUsedWithStaticLighting = false;
+    Mat->PreEditChange(nullptr);
+    Mat->PostEditChange();
+    RockSurface.Reset(Mat);
+    return Mat;
+}
+
+// Weights for GetRockSurface, by the same rules as SurfaceColor: R rock, G snow, B wet.
+FLinearColor SurfaceWeights(double HeightM, double WaterM, double Wet, double SlopeCos)
+{
+    auto Ramp = [](double X, double A, double B) { const double T = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
+    const double Flat = Ramp(SlopeCos, 0.72, 0.92);
+    const double RockW = 1.0 - Flat * (1.0 - Ramp(HeightM, 2200.0, 3000.0));
+    const double SnowW = Ramp(HeightM, 2900.0, 3500.0) * Ramp(SlopeCos, 0.55, 0.8);
+    const double WetW = Wet * (1.0 - Ramp(HeightM, WaterM + 2.0, WaterM + 12.0));
+    return FLinearColor(float(RockW), float(SnowW), float(WetW), 1.0f);
 }
 
 FVector3d ToD(const Vec3& V) { return FVector3d(V[0], V[1], V[2]); }
@@ -358,7 +455,8 @@ void RunSpike(const TArray<FString>& Args)
     Root->RegisterComponent();
     auto Add = [&](UActorComponent* C) { A->AddInstanceComponent(C); if (auto* S = Cast<USceneComponent>(C)) S->SetupAttachment(Root); C->RegisterComponent(); };
 
-    UMaterialInterface* VertexColor = GetLitVertexColor();
+    const bool bRockMat = Args.Contains(TEXT("rockmat"));
+    UMaterialInterface* VertexColor = bRockMat ? static_cast<UMaterialInterface*>(GetRockSurface()) : GetLitVertexColor();
     FBox Bounds(ForceInit);
     int32 Components = 0;
     const int32 Side = int32(tile_quads) + 1;
@@ -494,7 +592,7 @@ void RunSpike(const TArray<FString>& Args)
                     FVector3d Nrm = FVector3d::CrossProduct(Dx, Dy).GetSafeNormal();
                     if (Nrm.Z < 0) Nrm = -Nrm;
                     NormalIds[Idx] = Normals->AppendElement(FVector3f(Nrm));
-                    ColorIds[Idx] = Colors->AppendElement(FVector4f(SurfaceColor(Height[Idx], Water[Idx], Wet[Idx], Nrm.Z)));
+                    ColorIds[Idx] = Colors->AppendElement(FVector4f(bRockMat ? SurfaceWeights(Height[Idx], Water[Idx], Wet[Idx], Nrm.Z) : SurfaceColor(Height[Idx], Water[Idx], Wet[Idx], Nrm.Z)));
                 }
             for (int32 T : Mesh.TriangleIndicesItr())
             {
@@ -664,6 +762,7 @@ void UnregisterPlanetLitTerrainSpike()
     RestoreHidden();
     RestoreBorrowedSun();
     LitVertexColor.Reset();
+    RockSurface.Reset();
     if (SpikeCommand)
     {
         IConsoleManager::Get().UnregisterConsoleObject(SpikeCommand);
