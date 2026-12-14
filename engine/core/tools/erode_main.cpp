@@ -129,6 +129,14 @@ int main(int argc, char** argv) {
     region.joints = joints;
     const int x0 = (b.size - refine_cells) / 2;
     r = refine_region(b, x0, x0, refine_cells, refine_factor, region);
+    // nest.txt: each level's file, cells, spacing and the centre of its cell (0, 0) in metres
+    // east and south of the belt's centre (refine_region puts fine cell x's centre at coarse
+    // coordinate x0 + (x + 0.5) / factor - 0.5). The Unreal spike's nest= option reads it.
+    const double bx0 = -0.5 * (b.size - 1) * b.spacing_m;
+    const double rx0 = bx0 + (x0 + 0.5 / refine_factor - 0.5) * b.spacing_m;
+    std::ofstream nest(out / "nest.txt");
+    nest.precision(10);
+    nest << "belt/height.f64 " << b.size << ' ' << b.spacing_m << ' ' << bx0 << ' ' << bx0 << '\n';
     std::cout << "region: " << r.size << " cells at " << r.spacing_m << " m, " << r.fluvial_seconds << " s rivers, " << r.glacial_seconds << " s glaciers\n";
     if (refine2_steps > 0) {
       // Third level: the centre half of the region at half the spacing, rivers only.
@@ -145,6 +153,11 @@ int main(int argc, char** argv) {
       third.diffusivity_m2_per_yr = refine2_diffusivity;
       const int half = r.size / 2;
       r = refine_region(r, half / 2, half / 2, half, 2, third);
+      nest << "region/height.f64 " << refine_cells * refine_factor << ' ' << b.spacing_m / refine_factor << ' ' << rx0 << ' ' << rx0 << '\n';
+      const double tx0 = rx0 + (half / 2 + 0.5 / 2 - 0.5) * (b.spacing_m / refine_factor);
+      nest << "height.f64 " << r.size << ' ' << r.spacing_m << ' ' << tx0 << ' ' << tx0 << '\n';
+    } else {
+      nest << "height.f64 " << r.size << ' ' << r.spacing_m << ' ' << rx0 << ' ' << rx0 << '\n';
     }
   } else {
     r = erode_region(p, hook);

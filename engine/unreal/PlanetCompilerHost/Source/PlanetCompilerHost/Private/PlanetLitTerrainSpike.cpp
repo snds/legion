@@ -207,6 +207,56 @@ void RunSpike(const TArray<FString>& Args)
         auto V = [&](int32 X, int32 Y) { return Region[Y * RegionSize + X]; };
         return (1 - Ty) * ((1 - Tx) * V(Ix, Iy) + Tx * V(Ix + 1, Iy)) + Ty * ((1 - Tx) * V(Ix, Iy + 1) + Tx * V(Ix + 1, Iy + 1));
     };
+    // Option nest=<planet-erode out dir>: draw the whole nested bake instead of one square. The
+    // dir's nest.txt lists each level, coarsest first: "<file> <cells> <spacing m> <x0 m> <y0 m>",
+    // (x0, y0) the centre of cell (0, 0) in metres east and south of the belt's centre. Each finer
+    // level replaces the coarser one inside its square, blended over its outer 8% (its edges
+    // were fixed to the coarser level's heights, so they already agree). The levels' heights are
+    // the ground (the master's surface and water are not drawn), centred on the patch, so the
+    // eroded square sits inside its eroded range instead of standing alone in flat land.
+    struct FNestLevel { TArray<double> H; int32 N = 0; double Sp = 0, X0 = 0, Y0 = 0; };
+    TArray<FNestLevel> Nest;
+    for (const FString& A : Args)
+    {
+        if (!A.StartsWith(TEXT("nest="))) continue;
+        const FString Dir = A.Mid(5);
+        FString Text;
+        if (!FFileHelper::LoadFileToString(Text, *(Dir / TEXT("nest.txt")))) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read %s/nest.txt"), *Dir); continue; }
+        TArray<FString> Lines;
+        Text.ParseIntoArrayLines(Lines);
+        for (const FString& Line : Lines)
+        {
+            TArray<FString> F;
+            Line.ParseIntoArrayWS(F);
+            if (F.Num() < 5) continue;
+            FNestLevel Lv;
+            Lv.N = FCString::Atoi(*F[1]); Lv.Sp = FCString::Atod(*F[2]); Lv.X0 = FCString::Atod(*F[3]); Lv.Y0 = FCString::Atod(*F[4]);
+            TArray<uint8> Bytes;
+            if (!FFileHelper::LoadFileToArray(Bytes, *(Dir / F[0])) || Bytes.Num() != Lv.N * Lv.N * 8) { UE_LOG(LogPlanetLitSpike, Error, TEXT("Cannot read level %s"), *F[0]); continue; }
+            Lv.H.SetNumUninitialized(Lv.N * Lv.N);
+            FMemory::Memcpy(Lv.H.GetData(), Bytes.GetData(), Bytes.Num());
+            Nest.Add(MoveTemp(Lv));
+        }
+    }
+    // Height at local metres (x east, y north) and the finest spacing there (0: no level).
+    auto NestAt = [&](double XM, double YM, double& Spacing) -> double {
+        double H = 0.0;
+        Spacing = 0.0;
+        for (const FNestLevel& Lv : Nest)
+        {
+            const double Fx = (XM - Lv.X0) / Lv.Sp, Fy = (-YM - Lv.Y0) / Lv.Sp;  // Rows run south.
+            const int32 Last = Lv.N - 1;
+            if (Fx < 0 || Fy < 0 || Fx > Last || Fy > Last) continue;
+            const int32 Ix = FMath::Min(int32(Fx), Last - 1), Iy = FMath::Min(int32(Fy), Last - 1);
+            const double Tx = Fx - Ix, Ty = Fy - Iy;
+            auto V = [&](int32 X, int32 Y) { return Lv.H[Y * Lv.N + X]; };
+            const double L = (1 - Ty) * ((1 - Tx) * V(Ix, Iy) + Tx * V(Ix + 1, Iy)) + Ty * ((1 - Tx) * V(Ix, Iy + 1) + Tx * V(Ix + 1, Iy + 1));
+            const double T = Spacing == 0.0 ? 1.0 : FMath::Clamp(FMath::Min(FMath::Min(Fx, Fy), FMath::Min(Last - Fx, Last - Fy)) / (0.08 * Last), 0.0, 1.0);
+            H = FMath::Lerp(H, L, T * T * (3.0 - 2.0 * T));
+            Spacing = Lv.Sp;
+        }
+        return H;
+    };
     const double R = M->radius_m;
 
     // Target direction: given, or the highest land vertex with ocean within 12 vertices.
@@ -320,6 +370,19 @@ void RunSpike(const TArray<FString>& Args)
     const bool bFlatBase = Args.Contains(TEXT("flatbase"));
     int32 RegionTiles = 0, RegionSub = 0;
     double RegionVertexM = 0.0;
+    // The lowest ground well inside the finest square (15% margin): the "valley" view looks up
+    // from there. Preset views from the peak hid the fine relief (one cone from afar, a smooth
+    // summit dome up close); a low view along a valley shows it.
+    auto InFinest = [&](double XM, double YM) {
+        double X0, Y0, Span;
+        if (Nest.Num() > 0) { const FNestLevel& Lv = Nest.Last(); X0 = Lv.X0; Y0 = -Lv.Y0 - (Lv.N - 1) * Lv.Sp; Span = (Lv.N - 1) * Lv.Sp; }
+        else if (RegionSize > 1) { Span = (RegionSize - 1) * RegionSpacing; X0 = Y0 = -0.5 * Span; }
+        else return false;
+        const double M = 0.15 * Span;
+        return XM > X0 + M && XM < X0 + Span - M && YM > Y0 + M && YM < Y0 + Span - M;
+    };
+    double LowM = 1e30;
+    FVector3d LowLocal = FVector3d::ZeroVector;
     for (int32 Ty = 0; Ty < Tiles; ++Ty)
         for (int32 Tx = 0; Tx < Tiles; ++Tx)
         {
@@ -336,7 +399,28 @@ void RunSpike(const TArray<FString>& Args)
             // Tiles under the region are subdivided to at least the region's spacing: at the
             // master's ~69 m vertices a 26.5 m region's gullies vanished entirely.
             int32 Sub = 1;
-            if (RegionSize > 1)
+            if (Nest.Num() > 0)
+            {
+                // The finest level under any of the tile's corners or centre sets the spacing.
+                double Finest = 1e30;
+                for (int32 C = 0; C < 5; ++C)
+                {
+                    const int32 Ci = C < 4 ? (C / 2) * (Side - 1) * Side + (C % 2) * (Side - 1) : (Side / 2) * Side + Side / 2;
+                    const FVector3d Flat = Local(CDir[Ci] * R) / 100.0;
+                    double Sp = 0.0;
+                    NestAt(Flat.X, Flat.Y, Sp);
+                    if (Sp > 0) Finest = FMath::Min(Finest, Sp);
+                }
+                const double TileSpacing = (CDir[1] - CDir[0]).Size() * R;
+                if (Finest < TileSpacing)
+                {
+                    Sub = FMath::Clamp(FMath::CeilToInt(TileSpacing / Finest), 1, 8);
+                    ++RegionTiles;
+                    RegionSub = FMath::Max(RegionSub, Sub);
+                    RegionVertexM = TileSpacing / Sub;
+                }
+            }
+            else if (RegionSize > 1)
             {
                 const double Half = 0.5 * (RegionSize - 1) * RegionSpacing;
                 FBox2d TileBox(ForceInit);
@@ -370,17 +454,19 @@ void RunSpike(const TArray<FString>& Args)
                     const int32 Idx = J * S + I;
                     const FVector3d Dir = Lerp2([&](int32 C) { return CDir[C]; }, I, J).GetSafeNormal();
                     const double Surface = bFlatBase ? 0.0 : Lerp2([&](int32 C) { return double(L.surface_m[C]); }, I, J);
-                    const double WetV = bFlatBase ? 0.0 : Lerp2([&](int32 C) { return double(L.wet[C]); }, I, J);
+                    const double WetV = (bFlatBase || Nest.Num() > 0) ? 0.0 : Lerp2([&](int32 C) { return double(L.wet[C]); }, I, J);
                     const double Wl = Lerp2([&](int32 C) { return double(L.liquid_level_m[C]); }, I, J) - (1.0 - WetV) * 150.0;
                     // Water is drawn as its surface where it lies above the ground (a stand-in
                     // until the liquids layer renders as its own surface).
                     const FVector3d Flat = Local(Dir * R) / 100.0;  // Metres east/north of the patch centre.
-                    const double Ground = Surface + RegionAt(Flat.X, Flat.Y);
+                    double NestSp = 0.0;
+                    const double Ground = Nest.Num() > 0 ? NestAt(Flat.X, Flat.Y, NestSp) : Surface + RegionAt(Flat.X, Flat.Y);
                     const double H = (WetV > 0.0 && Wl > Ground) ? Wl : Ground;
                     Height[Idx] = Ground; Water[Idx] = Wl; Wet[Idx] = WetV;
                     Pos[Idx] = Local(Dir * (R + H));
                     Mesh.AppendVertex(Pos[Idx]);
                     if (H > PeakM) { PeakM = H; PeakLocal = Pos[Idx]; }
+                    if (H < LowM && InFinest(Flat.X, Flat.Y)) { LowM = H; LowLocal = Pos[Idx]; }
                 }
             for (int32 J = 0; J < S - 1; ++J)
                 for (int32 I = 0; I < S - 1; ++I)
@@ -497,8 +583,15 @@ void RunSpike(const TArray<FString>& Args)
     // ridges. From the far eye the smooth ranges shade themselves and cast shadows hide behind
     // ridges; from here they lie across the slopes (sun 15, sunyaw=90 on Voyager-2).
     const bool bNear = Opt.Contains(TEXT("near"));
-    const FVector3d Eye = bNear ? PeakLocal + FVector3d(-20000.0, -20000.0, 8000.0)
-                                : PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0 - EyeDropM * 100.0);
+    // Option "valley": 1 km back from the lowest point in the finest square (away from the
+    // peak) and 900 m above it, looking towards the peak 12 degrees down.
+    const bool bValley = Opt.Contains(TEXT("valley")) && LowM < 1e29;
+    FVector3d Back = LowLocal - PeakLocal;
+    Back.Z = 0.0;
+    Back = Back.GetSafeNormal();
+    const FVector3d Eye = bValley ? LowLocal + Back * 100000.0 + FVector3d(0, 0, 90000.0)
+                        : bNear   ? PeakLocal + FVector3d(-20000.0, -20000.0, 8000.0)
+                                  : PeakLocal + FVector3d(-420000.0, -420000.0, 15000.0 - EyeDropM * 100.0);
     // A directional light's yaw is the way its light travels, so shadows fall that way. Default
     // 150: the sun stands ahead of the camera, 30 degrees right of the view, and shadows run
     // back towards the eye inside the frame. The first runs used 120: shadows were drawn but
@@ -529,7 +622,7 @@ void RunSpike(const TArray<FString>& Args)
         if (Client && Client->IsPerspective())
         {
             Client->SetViewLocation(Eye);
-            Client->SetViewRotation(bNear ? FRotator(-25.0, ViewYaw, 0.0) : (PeakLocal - Eye).Rotation());
+            Client->SetViewRotation(bValley ? FRotator(-12.0, ViewYaw, 0.0) : bNear ? FRotator(-25.0, ViewYaw, 0.0) : (PeakLocal - Eye).Rotation());
             Client->Invalidate();
         }
 
