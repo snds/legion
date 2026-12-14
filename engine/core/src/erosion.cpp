@@ -393,6 +393,8 @@ Result erode_region(const Params& p, const StageHook& hook) {
   Result r;
   r.size = p.size;
   r.spacing_m = p.spacing_m;
+  r.origin_x_m = p.origin_x_m;
+  r.origin_y_m = p.origin_y_m;
   std::vector<double>& h = r.height_m;
   h.assign(n, 0.0);
   std::vector<double> uplift(n), erod(n, 1.0), strength(n, 1.0);
@@ -440,6 +442,16 @@ Result erode_region(const Params& p, const StageHook& hook) {
       }
       erod[i] = unit_erod * std::max(0.25, 1.0 + p.lithology * 1.6 * (value_noise(xm, ym, 4000.0, 120, p.seed) + 0.5 * value_noise(xm, ym, 1500.0, 121, p.seed)));
       strength[i] = unit_strength * std::max(0.45, 1.0 + p.lithology * 0.9 * (value_noise(xm, ym, 1200.0, 122, p.seed) + 0.5 * value_noise(xm, ym, 500.0, 123, p.seed)));
+      if (p.joints > 0) {
+        // Fracture-scale rock (ridged noise, 300 m and 120 m, in the shared belt frame): hard
+        // buttresses and soft couloirs that break the slope limit's planar faces.
+        const double bx = xm + p.origin_x_m, by = ym + p.origin_y_m;
+        const double r1 = 1.0 - 2.0 * std::abs(value_noise(bx, by, 300.0, 140, p.seed));
+        const double r2 = 1.0 - 2.0 * std::abs(value_noise(bx, by, 120.0, 141, p.seed));
+        // Strengthen only: the slope limit is a min-path transform, so any weak cell lowers
+        // everything behind it (weakening gave 40% flat basins). Hard ribs make cliffs instead.
+        strength[i] *= 1.0 + p.joints * std::max(0.0, 0.65 * r1 + 0.35 * r2);
+      }
     }
 
   const double critical = std::tan(p.critical_slope_deg * std::numbers::pi / 180.0);
@@ -737,6 +749,8 @@ Result refine_region(const Result& belt, int x0, int y0, int cells, int factor, 
   const double dxc = belt.spacing_m, dxf = dxc / factor;
   fine.size = nf;
   fine.spacing_m = dxf;
+  fine.origin_x_m = belt.origin_x_m + x0 * belt.spacing_m;
+  fine.origin_y_m = belt.origin_y_m + y0 * belt.spacing_m;
   const auto at = [&](const std::vector<double>& v, int x, int y) {
     return v[static_cast<std::size_t>(std::clamp(y, 0, nc - 1)) * nc + std::clamp(x, 0, nc - 1)];
   };

@@ -70,6 +70,7 @@ int main(int argc, char** argv) {
     else if (k == "--diffusivity") p.diffusivity_m2_per_yr = std::stod(v);
     else if (k == "--critical") p.critical_slope_deg = std::stod(v);
     else if (k == "--lithology") p.lithology = std::stod(v);
+    else if (k == "--joints") p.joints = std::stod(v);
     else if (k == "--glacial-dt") p.glacial_dt_yr = std::stod(v);
     else if (k == "--glacial-erodibility") p.glacial_erodibility = std::stod(v);
     else if (k == "--refine-cells") refine_cells = std::stoi(v);
@@ -104,6 +105,10 @@ int main(int argc, char** argv) {
   // Floor gradient only below belt scale: at 424 m a 0.5% fall is 2 m a cell, and the fill then
   // lifts whole basins and the belt collapses into a plateau.
   if (refine_cells <= 0) p.fill_slope = fill_slope;
+  // Fracture hardness also only below belt scale: at 424 m the 120-300 m pattern
+  // aliases, and the belt collapses into a plateau (seen: slope 6 deg, 81% flat).
+  const double joints = p.joints;
+  if (refine_cells > 0) p.joints = 0.0;
   if (gullies < 0) gullies = refine_cells > 0 ? 0 : 1;
   Result r;
   if (refine_cells > 0) {
@@ -120,6 +125,7 @@ int main(int argc, char** argv) {
     Params region = p;
     region.fluvial_steps = refine_steps;
     region.fill_slope = fill_slope;
+    region.joints = joints;
     const int x0 = (b.size - refine_cells) / 2;
     r = refine_region(b, x0, x0, refine_cells, refine_factor, region);
     if (refine2_steps > 0) {
@@ -130,6 +136,7 @@ int main(int argc, char** argv) {
       Params third = p;
       third.fluvial_steps = refine2_steps;
       third.fill_slope = fill_slope;
+      third.joints = joints;
       third.glacial_steps = 0;
       third.initial_relief_m = 4.0;
       third.fluvial_dt_yr = 5e3;

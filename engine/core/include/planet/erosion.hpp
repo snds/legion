@@ -34,6 +34,7 @@ namespace planet::erosion {
 struct Params {
   int size = 512;                     // Cells per side.
   double spacing_m = 53.0;            // Cell size.
+  double origin_x_m = 0.0, origin_y_m = 0.0;  // Where cell (0,0) sits in the belt frame (set by refine_region).
   std::uint32_t seed = 1;
   // Rivers and hillslopes.
   double uplift_m_per_yr = 8e-4;
@@ -49,6 +50,7 @@ struct Params {
   double critical_slope_deg = 38.0;
   double diffusivity_m2_per_yr = 0.15;
   double lithology = 1.0;             // Strength of rock variation (0 = uniform rock).
+  double joints = 0.0;                // Fracture-scale hard rock ribs (ridged noise, 120-300 m, strengthen only).
   double rock_unit_m = 3000.0;        // Voronoi rock-unit size; 0 = none.
   double initial_relief_m = 20.0;     // Starting surface: low fBm.
   int fluvial_steps = 300;
@@ -93,6 +95,7 @@ struct KernelCounts {
 struct Result {
   int size = 0;
   double spacing_m = 0.0;
+  double origin_x_m = 0.0, origin_y_m = 0.0;
   std::vector<double> height_m;    // Row-major, size * size.
   std::vector<double> drainage_m2; // Upslope area at the last step.
   std::vector<double> ice_m;       // Ice thickness at the end of the glacial phase.
