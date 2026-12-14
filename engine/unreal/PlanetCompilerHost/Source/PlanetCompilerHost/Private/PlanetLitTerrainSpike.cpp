@@ -315,6 +315,11 @@ void RunSpike(const TArray<FString>& Args)
     double PeakM = -1e9;
     FVector3d PeakLocal = FVector3d::ZeroVector;
     int64 Vertices = 0;
+    // "flatbase": the master's surface is replaced by 0 m and its water dropped, so only the
+    // region's own relief is drawn (to judge the region alone, and that it reaches the mesh).
+    const bool bFlatBase = Args.Contains(TEXT("flatbase"));
+    int32 RegionTiles = 0, RegionSub = 0;
+    double RegionVertexM = 0.0;
     for (int32 Ty = 0; Ty < Tiles; ++Ty)
         for (int32 Tx = 0; Tx < Tiles; ++Tx)
         {
@@ -344,6 +349,9 @@ void RunSpike(const TArray<FString>& Args)
                 {
                     const double TileSpacing = (CDir[1] - CDir[0]).Size() * R;
                     Sub = FMath::Clamp(FMath::CeilToInt(TileSpacing / RegionSpacing), 1, 8);
+                    ++RegionTiles;
+                    RegionSub = Sub;
+                    RegionVertexM = TileSpacing / Sub;
                 }
             }
             const int32 S = (Side - 1) * Sub + 1;
@@ -361,8 +369,8 @@ void RunSpike(const TArray<FString>& Args)
                 {
                     const int32 Idx = J * S + I;
                     const FVector3d Dir = Lerp2([&](int32 C) { return CDir[C]; }, I, J).GetSafeNormal();
-                    const double Surface = Lerp2([&](int32 C) { return double(L.surface_m[C]); }, I, J);
-                    const double WetV = Lerp2([&](int32 C) { return double(L.wet[C]); }, I, J);
+                    const double Surface = bFlatBase ? 0.0 : Lerp2([&](int32 C) { return double(L.surface_m[C]); }, I, J);
+                    const double WetV = bFlatBase ? 0.0 : Lerp2([&](int32 C) { return double(L.wet[C]); }, I, J);
                     const double Wl = Lerp2([&](int32 C) { return double(L.liquid_level_m[C]); }, I, J) - (1.0 - WetV) * 150.0;
                     // Water is drawn as its surface where it lies above the ground (a stand-in
                     // until the liquids layer renders as its own surface).
@@ -529,11 +537,11 @@ void RunSpike(const TArray<FString>& Args)
     if (!Dirty) World->GetOutermost()->SetDirtyFlag(false);
     auto Cvar = [](const TCHAR* Name) { IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Name); return V ? V->GetString() : FString(TEXT("missing")); };
     const FString Json = FString::Printf(
-        TEXT("{\"components\":%d,\"bounds_min_km\":[%.2f,%.2f,%.2f],\"bounds_max_km\":[%.2f,%.2f,%.2f],\"peak_local_km\":[%.2f,%.2f,%.2f],\"eye_km\":[%.2f,%.2f,%.2f],\"hidden_level_actors\":%d,\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"build_ms\":%.0f,\"cloud_material\":%s,\"lit_material\":%s,")
+        TEXT("{\"components\":%d,\"bounds_min_km\":[%.2f,%.2f,%.2f],\"bounds_max_km\":[%.2f,%.2f,%.2f],\"peak_local_km\":[%.2f,%.2f,%.2f],\"eye_km\":[%.2f,%.2f,%.2f],\"hidden_level_actors\":%d,\"level\":%d,\"tiles\":%d,\"vertices\":%lld,\"peak_m\":%.0f,\"region_tiles\":%d,\"region_sub\":%d,\"region_vertex_m\":%.1f,\"build_ms\":%.0f,\"cloud_material\":%s,\"lit_material\":%s,")
         TEXT("\"rt_supported\":%s,\"r.RayTracing\":\"%s\",\"r.Lumen.HardwareRayTracing\":\"%s\",\"r.RayTracing.Shadows\":\"%s\",\"sun_elevation_deg\":%.1f,\"sun_yaw_deg\":%.1f,\"view_yaw_deg\":%.1f,\"probe\":%s,\"options\":\"%s\",\"sun_actor\":\"%s\",\"rhi\":\"%s\"}"),
         Components, Bounds.Min.X / 1e5, Bounds.Min.Y / 1e5, Bounds.Min.Z / 1e5, Bounds.Max.X / 1e5, Bounds.Max.Y / 1e5, Bounds.Max.Z / 1e5,
         PeakLocal.X / 1e5, PeakLocal.Y / 1e5, PeakLocal.Z / 1e5, Eye.X / 1e5, Eye.Y / 1e5, Eye.Z / 1e5, Hidden.Num(),
-        Level, Tiles * Tiles, Vertices, PeakM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
+        Level, Tiles * Tiles, Vertices, PeakM, RegionTiles, RegionSub, RegionVertexM, (FPlatformTime::Seconds() - Start) * 1000.0, CloudMat ? TEXT("true") : TEXT("false"),
         VertexColor ? TEXT("true") : TEXT("false"), GRHISupportsRayTracing ? TEXT("true") : TEXT("false"),
         *Cvar(TEXT("r.RayTracing")), *Cvar(TEXT("r.Lumen.HardwareRayTracing")), *Cvar(TEXT("r.RayTracing.Shadows")), SunElevation, Sun->GetComponentRotation().Yaw, ViewYaw, bProbe ? TEXT("true") : TEXT("false"),
         *FString::Join(Opt.Array(), TEXT(" ")), *SunActor->GetActorNameOrLabel(), GDynamicRHI ? GDynamicRHI->GetName() : TEXT("unknown"));

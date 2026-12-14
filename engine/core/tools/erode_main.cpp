@@ -129,6 +129,7 @@ int main(int argc, char** argv) {
     region.joints = joints;
     const int x0 = (b.size - refine_cells) / 2;
     r = refine_region(b, x0, x0, refine_cells, refine_factor, region);
+    std::cout << "region: " << r.size << " cells at " << r.spacing_m << " m, " << r.fluvial_seconds << " s rivers, " << r.glacial_seconds << " s glaciers\n";
     if (refine2_steps > 0) {
       // Third level: the centre half of the region at half the spacing, rivers only.
       std::filesystem::create_directories(out / "region");
