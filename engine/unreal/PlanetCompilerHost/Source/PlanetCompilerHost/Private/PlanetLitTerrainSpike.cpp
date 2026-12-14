@@ -142,19 +142,21 @@ UMaterial* GetRockSurface()
         N->bTurbulence = false;
         return N;
     };
-    auto* Broad = Noise(Metres, 1.0f / 60.0f, 4);
-    auto* Fine = Noise(Metres, 1.0f / 3.0f, 3);
+    // First Mac run: 3 m speckle and 40x-squashed strata aliased into horizontal streaks over
+    // every slope ("brushed metal") at valley distance. Coarser speckle, strata squashed 6x.
+    auto* Broad = Noise(Metres, 1.0f / 80.0f, 4);
+    auto* Fine = Noise(Metres, 1.0f / 12.0f, 2);
     // Strata: stretch the noise domain 40x horizontally so it varies mostly with height.
-    auto* Squash = Const3(1.0f / 40.0f, 1.0f / 40.0f, 1.0f);
-    auto* Strata = Noise(Mul(Metres, Squash), 1.0f / 8.0f, 3);
-    // Rock tone = 0.45 broad + 0.35 strata + 0.2 fine, saturated.
+    auto* Squash = Const3(1.0f / 6.0f, 1.0f / 6.0f, 1.0f);
+    auto* Strata = Noise(Mul(Metres, Squash), 1.0f / 25.0f, 2);
+    // Rock tone = 0.6 broad + 0.25 strata + 0.15 fine, saturated.
     auto* T1 = Add(NewObject<UMaterialExpressionAdd>(Mat));
-    T1->A.Connect(0, Mul(Broad, nullptr, 0.45f)); T1->B.Connect(0, Mul(Strata, nullptr, 0.35f));
+    T1->A.Connect(0, Mul(Broad, nullptr, 0.6f)); T1->B.Connect(0, Mul(Strata, nullptr, 0.25f));
     auto* T2 = Add(NewObject<UMaterialExpressionAdd>(Mat));
-    T2->A.Connect(0, T1); T2->B.Connect(0, Mul(Fine, nullptr, 0.2f));
+    T2->A.Connect(0, T1); T2->B.Connect(0, Mul(Fine, nullptr, 0.15f));
     auto* Tone = Add(NewObject<UMaterialExpressionSaturate>(Mat));
     Tone->Input.Connect(0, T2);
-    auto* Rock = Lerp(Const3(0.07f, 0.065f, 0.06f), Const3(0.30f, 0.28f, 0.25f), Tone);
+    auto* Rock = Lerp(Const3(0.045f, 0.042f, 0.038f), Const3(0.19f, 0.175f, 0.155f), Tone);
     auto* Grass = Lerp(Const3(0.035f, 0.07f, 0.025f), Const3(0.11f, 0.11f, 0.05f), Broad);
     auto* Snow = Lerp(Const3(0.70f, 0.72f, 0.76f), Const3(0.88f, 0.90f, 0.93f), Fine);
     auto* Wet = Const3(0.06f, 0.06f, 0.05f);
@@ -182,7 +184,7 @@ FLinearColor SurfaceWeights(double HeightM, double WaterM, double Wet, double Sl
     auto Ramp = [](double X, double A, double B) { const double T = FMath::Clamp((X - A) / (B - A), 0.0, 1.0); return T * T * (3.0 - 2.0 * T); };
     const double Flat = Ramp(SlopeCos, 0.72, 0.92);
     const double RockW = 1.0 - Flat * (1.0 - Ramp(HeightM, 2200.0, 3000.0));
-    const double SnowW = Ramp(HeightM, 2900.0, 3500.0) * Ramp(SlopeCos, 0.55, 0.8);
+    const double SnowW = Ramp(HeightM, 2500.0, 3100.0) * Ramp(SlopeCos, 0.35, 0.65);  // Snow clings to steeper ground than the colour path allowed (no snow showed).
     const double WetW = Wet * (1.0 - Ramp(HeightM, WaterM + 2.0, WaterM + 12.0));
     return FLinearColor(float(RockW), float(SnowW), float(WetW), 1.0f);
 }
