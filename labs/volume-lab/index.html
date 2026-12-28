@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Legion Volume Lab</title>
+<meta name="claude:search" content="An interactive 3D viewer for space gas clouds: the Pillars of Creation, a planetary nebula, a supernova remnant, a reflection nebula and a planet-forming disk. Drag to turn, scroll to fly in, switch color and quality, and compare the baked volume with nested shells. Dark, full-screen 3D view.">
 <style>
   :root { color-scheme: dark; --ink: #e8ecef; --dim: #98a3ab; --line: #ffffff24; --panel: #0b0f12e0; --on: #e8ecef; --on-ink: #0b0f12; }
   * { box-sizing: border-box; }
@@ -12,7 +13,7 @@
   #title { position: fixed; left: 20px; top: 16px; max-width: min(420px, calc(100vw - 40px)); pointer-events: none; text-shadow: 0 1px 8px #000; }
   h1 { font-size: 20px; line-height: 1.2; font-weight: 600; margin: 0 0 4px; }
   #title p { margin: 0 0 2px; color: var(--dim); }
-  #panel { position: fixed; right: 16px; top: 16px; width: 268px; max-height: calc(100vh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; display: grid; gap: 14px; }
+  #panel { position: fixed; right: 16px; top: 16px; width: 268px; max-height: calc(100vh - 32px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px; }
   #panel > summary { cursor: pointer; font-weight: 600; }
   #body { display: grid; gap: 14px; margin-top: 12px; }
   label, legend { color: var(--dim); font-size: 13px; padding: 0; }

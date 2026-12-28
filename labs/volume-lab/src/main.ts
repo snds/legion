@@ -14,7 +14,8 @@ const back = new Scene(), front = new Scene();
 
 let gas: GasVolume | null = null, stars: Points | null = null, shells: NebulaHandle | null = null, shellBox: Group | null = null;
 let method = q.get('method') === 'shells' ? 'shells' : 'baked', palette = q.get('palette') ?? '';
-pipe.quality = (q.get('quality') as Quality) ?? 'medium';
+// Phones and tablets start on low; anyone can change it.
+pipe.quality = (q.get('quality') as Quality) ?? (matchMedia('(pointer: coarse)').matches ? 'low' : 'medium');
 const view = { yaw: 0, pitch: 0, dist: 3, target: new Vector3() };
 let lastMove = 0, dirty = true;
 const touch = () => { dirty = true; pipe.touch(); };
@@ -64,8 +65,9 @@ function slider(k: string, v: number) { const i = $<HTMLInputElement>(k); i.valu
 
 function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); touch(); }
 function place() {
+  const fit = Math.max(1, 0.95 / camera.aspect); // step back on tall, narrow screens
   const c = Math.cos(view.pitch);
-  camera.position.set(Math.sin(view.yaw) * c, Math.sin(view.pitch), Math.cos(view.yaw) * c).multiplyScalar(view.dist).add(view.target);
+  camera.position.set(Math.sin(view.yaw) * c, Math.sin(view.pitch), Math.cos(view.yaw) * c).multiplyScalar(view.dist * fit).add(view.target);
   camera.lookAt(view.target); camera.updateMatrixWorld();
 }
 function draw(moving: boolean) { place(); if (gas) { gas.update(camera, renderer.domElement.height); pipe.render(method === 'baked' ? gas : null, back, front, camera, moving); } }
@@ -105,6 +107,7 @@ const seg = (id: string, f: (v: string) => void) => $(id).addEventListener('clic
 seg('method', setMethod); seg('palette', (v) => { palette = v; setPalette(v); }); seg('quality', (v) => { pipe.quality = v as Quality; press('quality', v); touch(); });
 for (const k of ['exposure', 'density', 'detail'] as const) $(k).addEventListener('input', (e) => { const v = Number((e.target as HTMLInputElement).value); gas?.set(k, v); slider(k, v); touch(); });
 press('quality', pipe.quality);
+if (innerWidth <= 640) $<HTMLDetailsElement>('panel').open = false;
 if (q.has('shot')) { $('panel').classList.add('hidden'); $('title').classList.add('hidden'); }
 
 const fail = (e: unknown) => { $('msg').classList.remove('hidden'); $('msg').textContent = `Could not open this object. ${e instanceof Error ? e.message : e}`; console.error(e); };

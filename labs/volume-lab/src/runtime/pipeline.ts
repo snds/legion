@@ -67,7 +67,7 @@ export class GasPipeline {
       gas.update(camera, h, size.y);
       r.setRenderTarget(this.gasNow); r.setClearColor(0, 0); r.clear();
       // The volume may sit deep in a scene graph; draw just it.
-      const parent = gas.parent, s = this.solo; s.add(gas); r.render(s, camera); if (parent) parent.add(gas);
+      const parent = gas.parent, s = this.solo; s.add(gas); r.render(s, camera); s.remove(gas); if (parent) parent.add(gas);
       this.mix.uniforms.a.value = this.gasA.texture; this.mix.uniforms.b.value = this.gasNow.texture; this.mix.uniforms.k.value = 1 / (this.n + 1);
       this.pass(this.mix, this.gasB); [this.gasA, this.gasB] = [this.gasB, this.gasA];
       this.n++;
