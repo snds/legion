@@ -38,12 +38,12 @@ async function show(id: string): Promise<void> {
   const next = await GasVolume.load(`./volumes/${id}.gvol`);
   gas?.dispose(); front.clear(); back.clear(); shells?.dispose();
   gas = next; const h = gas.header;
-  front.add(stars = gas.makeStars([...sky(), ...h.lights.filter((l) => l.show).map((l) => ({ pos: l.pos, color: l.color.map((v) => v * 6) as Vec3, size: 34 * l.size }))]));
+  front.add(stars = gas.makeStars([...sky(), ...h.lights.filter((l) => l.show).map((l) => ({ pos: l.pos, color: l.color.map((v) => v * 2.6) as Vec3, size: 46 * l.size }))]));
   // Legion's current method, given the same size and the same colors, so only the method differs.
   const p = h.palettes.natural, hex = (c: Vec3) => (Math.round(c[0] * 255) << 16) | (Math.round(c[1] * 255) << 8) | Math.round(c[2] * 255);
   shells = createNebula({ galPosPc: { x: 0, y: 0, z: 0 }, radiusPc: h.sizePc / 2 * 0.8, shellCount: 7, seed: h.id, colorMix: { halpha: hex(p[0]), oiii: hex(p[1]) } });
   shells.setPresence(1);
-  shellBox = new Group(); shellBox.add(shells.group); shellBox.scale.set(h.half[0], h.half[1], h.half[2]).multiplyScalar(2 / (h.sizePc * WU_PER_PC)); front.add(shellBox);
+  shellBox = new Group(); shellBox.add(shells.group); shellBox.scale.set(h.half[0], h.half[1], h.half[2]).multiplyScalar(2 / (h.sizePc * WU_PER_PC)); back.add(shellBox);
   const v = h.look.view, num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
   view.yaw = num('yaw', v.yaw); view.pitch = num('pitch', v.pitch); view.dist = num('dist', v.dist); camera.fov = v.fov;
   view.target.set(...(v.target ?? [0, 0, 0])); if (q.has('target')) view.target.fromArray(q.get('target')!.split(',').map(Number));

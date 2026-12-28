@@ -19,7 +19,7 @@ export default {
   emitters: LINES, palettes: LINE_PALETTES,
   look: { palette: 'hubble', exposure: 1.9, density: 1, detail: 0.42, detailScale: 9, view: { yaw: 0, pitch: 0.02, dist: 2.75, fov: 32 } },
   lines: { oiii: 1.6, oiiiAt: 1.1, sii: 1.1, front: 0.6 },
-  edgeFade: 0.72, edgeRound: 0.86, uvDust: 0.5, bounce: 0.35, lightCore: 0.25,
+  edgeFade: 0.72, edgeRound: 0.86, uvDust: 0.5, bounce: 0.6, lightCore: 0.25,
   // The cluster NGC 6611 sits above the pillars. Two stars stand in for it, so rims wrap a little.
   // ESO's MUSE study puts the left pillar behind the cluster and the others in front of it, so the
   // stars sit between them: the left pillar shows its lit face, the others their shaded side.
@@ -33,9 +33,12 @@ export default {
     const warp = 2.6 * fbm(x * 5, y * 3.2, z * 5, 3, 11);
     let d = shape.at(mx + warp, my + 0.6 * warp, mz - warp);
     d += 1.7 * fbm(x * 11, y * 6, z * 11, 4, 23) + 1.1 * (0.45 - ridged(x * 17, y * 8, z * 17, 3, 37));
+    // Spread the feet and rough them up, so they grow out of the cloud instead of standing on it.
+    const foot = smoothstep(-0.2, -0.72, y);
+    d -= foot * (3 + 7 * fbm(x * 6, y * 4, z * 6, 4, 61));
     // The model's pillars have closed, rounded feet. Bury them in a cloud bank instead.
-    const bank = (y + 0.7 + 0.42 * Math.max(0, Math.hypot(x, z * 0.7) - 0.4) + 0.16 * fbm(x * 2.4, 3, z * 2.4, 4, 51) + 0.07 * fbm(x * 9, y * 9, z * 9, 3, 57)) * 54;
-    const k = 7, h = clamp(0.5 + 0.5 * (bank - d) / k);
+    const bank = (y + 0.66 + 0.42 * Math.max(0, Math.hypot(x, z * 0.7) - 0.4) + 0.22 * fbm(x * 2.4, 3, z * 2.4, 4, 51) + 0.07 * fbm(x * 9, y * 9, z * 9, 3, 57)) * 54;
+    const k = 13, h = clamp(0.5 + 0.5 * (bank - d) / k);
     d = bank * (1 - h) + d * h - k * h * (1 - h);
     const core = smoothstep(0.6, -1.4, d);
     const clump = 0.55 + 0.9 * ridged(x * 7, y * 5, z * 7, 3, 71);

@@ -9,9 +9,9 @@
 import {
   AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CustomBlending, Data3DTexture,
   GLSL3, LinearFilter, Matrix3, Matrix4, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor,
-  PerspectiveCamera, Points, RGBAFormat, RedFormat, RepeatWrapping, ShaderMaterial, UnsignedByteType, Vector3,
+  PerspectiveCamera, Points, RGBAFormat, RGFormat, RepeatWrapping, ShaderMaterial, UnsignedByteType, Vector3,
 } from 'three';
-import { unpack } from '../format.mjs';
+import { encodeByte, unpack } from '../format.mjs';
 import { gasFragment, gasVertex, starFragment, starVertex } from './gas-shader';
 
 export type Vec3 = [number, number, number];
@@ -28,12 +28,36 @@ export interface GasStar { pos: Vec3; color: Vec3; size: number }
 
 const BLOCK = 4; // cells per side of one skip block
 
-function tex3(data: Uint8Array, [x, y, z]: Vec3, format: typeof RGBAFormat | typeof RedFormat, linear = true): Data3DTexture {
+function tex3(data: Uint8Array, [x, y, z]: Vec3, format: typeof RGBAFormat | typeof RGFormat, linear = true): Data3DTexture {
   const t = new Data3DTexture(data as Uint8Array<ArrayBuffer>, x, y, z);
   t.format = format; t.type = UnsignedByteType; t.unpackAlignment = 1;
   t.minFilter = t.magFilter = linear ? LinearFilter : NearestFilter;
   t.needsUpdate = true;
   return t;
+}
+
+/** For each 4x4x4 block: 1 if everything within reach of it is smooth, thin haze, else 0. Haze needs neither
+ *  short steps nor fine detail, and it fills most of the space around an object. */
+export function buildHaze(main: Uint8Array, grid: Vec3, thinDust: number): Uint8Array {
+  const [nx, ny, nz] = grid, [bx, by, bz] = grid.map((v) => Math.ceil(v / BLOCK));
+  const lo = new Uint8Array(bx * by * bz * 4).fill(255), hi = new Uint8Array(bx * by * bz * 4), out = new Uint8Array(bx * by * bz);
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const o = ((k * ny + j) * nx + i) * 4, b = (((k >> 2) * by + (j >> 2)) * bx + (i >> 2)) * 4;
+    for (let c = 0; c < 4; c++) { const v = main[o + c]; if (v < lo[b + c]) lo[b + c] = v; if (v > hi[b + c]) hi[b + c] = v; }
+  }
+  for (let k = 0; k < bz; k++) for (let j = 0; j < by; j++) for (let i = 0; i < bx; i++) {
+    let ok = 1;
+    for (let c = 0; c < 4 && ok; c++) {
+      let a = 255, z = 0; // over this block and its neighbors, because a long step can end next door
+      for (let w = Math.max(0, k - 1); w <= Math.min(bz - 1, k + 1); w++) for (let v = Math.max(0, j - 1); v <= Math.min(by - 1, j + 1); v++) for (let u = Math.max(0, i - 1); u <= Math.min(bx - 1, i + 1); u++) {
+        const b = ((w * by + v) * bx + u) * 4 + c; if (lo[b] < a) a = lo[b]; if (hi[b] > z) z = hi[b];
+      }
+      // Bytes are on a log curve, so an equal byte range means an equal ratio. Very dark bytes hardly count.
+      if (z - Math.max(a, 40) > 48 || (c === 3 && z > thinDust)) ok = 0;
+    }
+    out[(k * by + j) * bx + i] = ok * 255;
+  }
+  return out;
 }
 
 /** For each 4x4x4 block: 0 if it holds anything, else how many blocks away the nearest full one is. */
@@ -113,6 +137,9 @@ export class GasVolume extends Mesh<BoxGeometry, ShaderMaterial> {
 
   constructor(h: GvolHeader, main: Uint8Array, light: Uint8Array) {
     const skip = buildSkip(main, h.grid), voxel = 2 / Math.max(...h.grid);
+    // Thin = a long step through it hides under 6 percent of the light behind.
+    const haze = buildHaze(main, h.grid, encodeByte(0.06 / (3 * voxel), h.dustMax)), map = new Uint8Array(skip.data.length * 2);
+    for (let i = 0; i < skip.data.length; i++) { map[i * 2] = skip.data[i]; map[i * 2 + 1] = haze[i]; }
     // GPUs have no 3-byte texture format worth using, so pad the light grid to four.
     const rgba = new Uint8Array(light.length / 3 * 4);
     for (let i = 0, o = 0; i < light.length; i += 3, o += 4) { rgba[o] = light[i]; rgba[o + 1] = light[i + 1]; rgba[o + 2] = light[i + 2]; rgba[o + 3] = 255; }
@@ -122,7 +149,7 @@ export class GasVolume extends Mesh<BoxGeometry, ShaderMaterial> {
       blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
       uniforms: {
         uMain: { value: tex3(main, h.grid, RGBAFormat) }, uLight: { value: tex3(rgba, h.lightGrid, RGBAFormat) },
-        uSkip: { value: tex3(skip.data, skip.dims, RedFormat, false) }, uNoise: { value: sharedNoise() },
+        uSkip: { value: tex3(map, skip.dims, RGFormat, false) }, uNoise: { value: sharedNoise() },
         uHalf: { value: new Vector3(...h.half) }, uEmitMax: { value: new Vector3(...h.emitMax) },
         uDustMax: { value: h.dustMax }, uLightMax: { value: h.lightMax },
         uVoxel: { value: voxel }, uSkipCell: { value: voxel * BLOCK },

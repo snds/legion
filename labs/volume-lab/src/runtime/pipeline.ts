@@ -1,4 +1,4 @@
-// Draws a gas scene: gas into its own smaller buffer, then background, gas, stars, bloom, tone map.
+// Draws a gas scene: gas into its own smaller buffer, then background, gas, bloom, stars, tone map.
 // Gas is soft, so it can be drawn at half size while moving. Stars and everything else stay sharp.
 import {
   AddEquation, CustomBlending, HalfFloatType, LinearFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, OrthographicCamera, PerspectiveCamera,
@@ -75,8 +75,9 @@ export class GasPipeline {
     r.setRenderTarget(this.hdr); r.setClearColor(0, 1); r.clear();
     r.render(back, camera);
     if (gas) { this.over.uniforms.t.value = this.gasA.texture; this.over.uniforms.soft.value = ratio < 1 ? 0.75 : 0; this.pass(this.over, this.hdr); }
-    r.setRenderTarget(this.hdr); r.render(front, camera);
+    // Bloom before stars: it turns a star's single bright pixels into square patches. Stars carry their own halo.
     if (this.bloom > 0) { this.bloomPass.strength = this.bloom; this.bloomPass.render(r, this.hdr, this.hdr, 0, false); }
+    r.setRenderTarget(this.hdr); r.render(front, camera);
     this.out.uniforms.t.value = this.hdr.texture; this.pass(this.out, null);
   }
   private readonly solo = new Scene();

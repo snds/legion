@@ -4,23 +4,23 @@
 import { fbm, noise3, ridged, smoothstep } from '../noise.mjs';
 import { LINES, LINE_PALETTES } from './palettes.mjs';
 
-const GAPS = [[0.27, 0.018], [0.42, 0.024], [0.6, 0.03]]; // radius and width swept clear by planets
+const GAPS = [[0.25, 0.028], [0.42, 0.035], [0.6, 0.042]]; // radius and width swept clear by planets
 
 export default {
   size: 192, name: 'Planet-forming disk', kind: 'Young star with disk and jets',
   note: 'Generated. In the family of HH 30 and HL Tauri. Not to scale vertically.',
   half: [0.9, 1, 0.9], sizePc: 0.003, emitters: LINES, palettes: LINE_PALETTES,
-  look: { palette: 'natural', exposure: 0.5, density: 1, scatter: 0.6, detail: 0.12, detailScale: 9, view: { yaw: 0.3, pitch: 0.42, dist: 2.9, fov: 32 } },
-  bounce: 0.3, lightCore: 0.16,
+  look: { palette: 'natural', exposure: 0.5, density: 1, scatter: 3.4, detail: 0.3, detailScale: 9, view: { yaw: 0.3, pitch: 0.55, dist: 2.7, fov: 32 } },
+  bounce: 0.3, lightCore: 0.34,
   lights: [{ pos: [0, 0, 0], power: 0.05, color: [1, 0.78, 0.52], size: 1.8 }],
   sample(x, y, z, out) {
     const r = Math.hypot(x, z), ay = Math.abs(y);
-    const h = 0.01 + 0.085 * Math.pow(r, 1.25); // disk gets thicker outward, so its faces catch light
+    const h = 0.008 + 0.07 * Math.pow(r, 1.25); // disk gets thicker outward, so its faces catch light
     let ring = smoothstep(0.05, 0.1, r) * smoothstep(0.84, 0.62, r);
-    for (const [q, w] of GAPS) ring *= 1 - 0.88 * Math.exp(-(((r - q) / w) ** 2));
+    for (const [q, w] of GAPS) ring *= 1 - 0.985 * Math.exp(-(((r - q) / w) ** 2));
     // Swirl noise with the orbit so streaks follow it.
     const a = Math.atan2(z, x) + 1.1 / Math.sqrt(r + 0.06), cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-    const tex = 0.75 + 0.6 * fbm(cx * 5, y * 14, cz * 5, 4, 17);
+    const tex = Math.max(0.1, 0.8 + 1.5 * fbm(cx * 7, y * 14, cz * 7, 5, 17));
     out.dust = 60 * ring * tex * Math.exp(-0.5 * (y / h) ** 2) / (0.35 + 2.2 * r);
     // Thin leftover envelope with a cavity cleared along the jets.
     const cavity = smoothstep(0.75, 1.5, r / (0.1 + 0.42 * Math.pow(ay, 0.7)));

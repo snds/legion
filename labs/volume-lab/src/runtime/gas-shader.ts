@@ -73,16 +73,17 @@ export const gasFragment = /* glsl */ `
       if (t >= span.y) break;
       vec3 p = uEye + rd * t, uvw = toUvw(p);
 
-      float jump = texture(uSkip, uvw).r * 255.0;
+      vec2 map = texture(uSkip, uvw).rg; float jump = map.r * 255.0;
       // One block less than measured, because the ray may already be at the near edge of its own block.
       if (jump > 0.5) { t += max((jump - 1.0) * uSkipCell, uVoxel * 2.0); first = true; continue; }
 
       // Never finer than a pixel can show, so distant gas costs less on its own.
-      float dt = max(uVoxel * uStep, t * uPixel * 0.8);
+      bool haze = map.g > 0.5;
+      float dt = max(uVoxel * (haze ? 3.0 : uStep), t * uPixel * 0.8);
       if (first) { t += dt * jitter; first = false; p = uEye + rd * t; uvw = toUvw(p); }
 
       // Detail fades out once it would be smaller than a pixel.
-      float fade = uDetail * (1.0 - smoothstep(0.25, 1.0, t * uPixel * uDetailScale * 10.0));
+      float fade = haze ? 0.0 : uDetail * (1.0 - smoothstep(0.25, 1.0, t * uPixel * uDetailScale * 10.0));
       vec4 n = vec4(0.5), n2 = vec4(0.5);
       if (fade > 0.01) {
         n  = texture(uNoise, p * uDetailScale * 0.125);
@@ -153,7 +154,7 @@ export const starFragment = /* glsl */ `
     vec2 q = gl_PointCoord * 2.0 - 1.0; float r2 = dot(q, q);
     if (r2 > 1.0) discard;
     float core = exp(-r2 * 26.0) * 1.6;
-    float halo = exp(-r2 * 5.0) * 0.05 * smoothstep(6.0, 30.0, vSize);
+    float halo = (exp(-r2 * 5.0) * 0.07 + exp(-r2 * 13.0) * 0.18) * smoothstep(12.0, 40.0, vSize);
     outColor = vec4(vColor * (core + halo) * (1.0 - r2), 1.0);
   }
 `;

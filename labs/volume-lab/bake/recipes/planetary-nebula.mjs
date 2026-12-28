@@ -4,11 +4,11 @@
 import { fbm, noise3, ridged, smoothstep, rng } from '../noise.mjs';
 import { LINES, LINE_PALETTES } from './palettes.mjs';
 
-const knots = (() => { // dense blobs that cast shadows, like the Helix's "comets"
+const knots = (() => { // small dense blobs with tails pointing away from the star, like the Helix's "comets"
   const r = rng(77), a = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 150; i++) {
     const t = r() * Math.PI * 2, u = (r() - 0.5) * 0.9, q = 0.34 + r() * 0.16, c = Math.sqrt(1 - u * u);
-    a.push([Math.cos(t) * c * q, u * q * 1.1, Math.sin(t) * c * q, 0.008 + r() * 0.012]);
+    a.push([Math.cos(t) * c, u, Math.sin(t) * c, q, 0.009 + r() * 0.006]);
   }
   return a;
 })();
@@ -31,8 +31,12 @@ export default {
     const inner = 0.2 * smoothstep(0.5, 0.2, r);
     const halo = 0.2 * smoothstep(0.92, 0.5, r) * smoothstep(0.42, 0.56, r) * (0.3 + 1.2 * ridged(x * 3.2, y * 3.2, z * 3.2, 4, 19));
     let k = 0;
-    for (const [a, b, c, s] of knots) { const q = ((x - a) ** 2 + (y - b) ** 2 + (z - c) ** 2) / (s * s); if (q < 9) k += Math.exp(-q); }
-    out.gas = 1.5 * shell * fil + inner * (0.8 + 0.4 * noise3(x * 5, y * 5, z * 5, 3)) + halo + 1.8 * k;
-    out.dust = 1.1 * shell * fil * fil * smoothstep(0.4, 0.52, rr) + 60 * k;
+    for (const [a, b, c, at, s] of knots) {
+      const out2 = x * a + y * b + z * c, along = out2 - at, side = Math.max(0, x * x + y * y + z * z - out2 * out2);
+      const q = side / (s * s) + (along < 0 ? (along / s) ** 2 : (along / (s * 7)) ** 2);
+      if (q < 9) k += Math.exp(-q) * (along < 0 ? 1 : 1 / (1 + along * 12));
+    }
+    out.gas = 1.5 * shell * fil + inner * (0.8 + 0.4 * noise3(x * 5, y * 5, z * 5, 3)) + halo + 0.9 * k;
+    out.dust = 1.1 * shell * fil * fil * smoothstep(0.4, 0.52, rr) + 45 * k;
   },
 };

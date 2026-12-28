@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buildSkip, type Vec3 } from '../src/runtime/gas-volume';
+import { buildHaze, buildSkip, type Vec3 } from '../src/runtime/gas-volume';
 
 test('skipping empty space never jumps over gas', () => {
   const grid: Vec3 = [32, 28, 24], main = new Uint8Array(32 * 28 * 24 * 4);
@@ -13,4 +13,13 @@ test('skipping empty space never jumps over gas', () => {
     expect(got).toBeLessThanOrEqual(near);
     expect(got).toBeGreaterThanOrEqual(near - 1); // still skips nearly as far as it could
   }
+});
+
+test('haze is only claimed where nothing nearby is dense or uneven', () => {
+  const grid: Vec3 = [32, 32, 32], main = new Uint8Array(32 ** 3 * 4).fill(60);
+  main[((16 * 32 + 16) * 32 + 16) * 4 + 3] = 255; // one dense cell in even haze
+  const h = buildHaze(main, grid, 90), at = (i: number, j: number, k: number) => h[(k * 8 + j) * 8 + i];
+  expect(at(0, 0, 0)).toBe(255);
+  for (const d of [-1, 0, 1]) expect(at(4 + d, 4, 4 - d)).toBe(0);
+  expect(buildHaze(main, grid, 50).some((v) => v > 0)).toBe(false); // too thick everywhere
 });
