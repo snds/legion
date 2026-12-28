@@ -51,7 +51,28 @@ scene.add(gas.makeStars(stars));
 pipeline.render(gas, background, foreground, camera, isMoving);
 ```
 
+## Speed
+
+Milliseconds per frame while the camera turns, 2880 x 1800, Apple M3 Max, 2026-12-28. 60 frames per second
+allows 16.7 ms for the whole game, so treat these as the gas's share of it.
+
+| Object | Medium (median) | Worst frame |
+|---|---|---|
+| Pillars | 7.4 | 10.2 |
+| Pillars, camera inside the gas | 7.1 | 10.0 |
+| Pillars, low / high quality | 4.1 / 11.0 | 4.7 / 13.6 |
+| Planetary nebula | 8.9 | 9.6 |
+| Supernova remnant | 7.7 | 8.8 |
+| Reflection nebula | 11.1 | 12.3 |
+| Planet-forming disk | 6.7 | 8.1 |
+| Legion's current shells | 8.7 (first test) | 9.6 |
+
+Only this one fast machine was measured. Stills of every object are in `docs/`.
+
 ## Limits
+
+- **Known looks to fix.** The planetary nebula's knots still read as white tufts, the disk's center hole is
+  lopsided at this grid size, and the largest stars look like flat discs.
 
 - **Still gas.** Nothing drifts or evolves. That was the brief.
 - **Not in the game yet.** The lab does not touch Legion's scene, its floating origin, or its LOD.
