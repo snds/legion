@@ -8,7 +8,7 @@
 //
 // Space: the box is centered on 0. Its longest side runs -1..1. Lengths are in those units.
 
-import { clamp, smoothstep } from './noise.mjs';
+import { clamp, fbm, smoothstep } from './noise.mjs';
 
 export function cellPos(grid, half, i, j, k, out) {
   out[0] = ((i + 0.5) / grid[0] * 2 - 1) * half[0];
@@ -25,8 +25,12 @@ export function fillFields({ recipe, grid, g, z }) {
     s.gas = s.dust = s.glow[0] = s.glow[1] = s.glow[2] = 0;
     recipe.sample(p[0], p[1], p[2], s);
     // Fade out before the walls of the box, so the box itself never shows.
-    const e = Math.max(Math.abs(p[0]) / half[0], Math.abs(p[1]) / half[1], Math.abs(p[2]) / half[2]);
-    const f = 1 - smoothstep(recipe.edgeFade ?? 0.86, 0.995, e);
+    // Rounded and ragged, because a straight fade would still read as a box.
+    const a = p[0] / half[0], b = p[1] / half[1], c0 = p[2] / half[2];
+    const wall = Math.max(Math.abs(a), Math.abs(b), Math.abs(c0)), start = recipe.edgeFade ?? 0.8;
+    const round = Math.sqrt(a * a + b * b + c0 * c0) * (recipe.edgeRound ?? 0.8);
+    const rag = wall > start - 0.35 ? 0.3 * fbm(p[0] * 2.3, p[1] * 2.3, p[2] * 2.3, 3, 9001) : 0;
+    const f = (1 - smoothstep(0.93, 0.995, wall)) * (1 - smoothstep(start - 0.2, 0.98, Math.max(wall, round) + rag));
     const o = (z * ny + j) * nx + i;
     g.gas[o] = Math.max(0, s.gas) * f;
     g.dust[o] = Math.max(0, s.dust) * f;

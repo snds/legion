@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Bake gas objects to .gvol files.
-//   node labs/volume-lab/bake/bake.mjs [id ...|all] [--size 160] [--out dir]
+//   node labs/volume-lab/bake/bake.mjs [id ...|all] [--size 192] [--out dir]
 import { Worker } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -26,8 +26,8 @@ async function run(workers, pass, slices, arg) {
   });
 }
 
-export async function bake(id, { size = 160, threads = availableParallelism() } = {}) {
-  const t0 = performance.now(), r = await loadRecipe(id);
+export async function bake(id, { size: asked, threads = availableParallelism() } = {}) {
+  const t0 = performance.now(), r = await loadRecipe(id), size = asked ?? r.size ?? 160;
   const longest = Math.max(...r.half);
   const dims = (n) => r.half.map((h) => Math.max(8, Math.round((h / longest) * n / 4) * 4));
   const grid = dims(size), lightGrid = dims(Math.round(size * 0.4));
@@ -62,8 +62,8 @@ export async function bake(id, { size = 160, threads = availableParallelism() } 
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2), opt = (k, d) => { const i = args.indexOf(k); return i < 0 ? d : args.splice(i, 2)[1]; };
-  const size = Number(opt('--size', 160)), out = resolve(opt('--out', join(here, '../public/volumes')));
-  if (!Number.isInteger(size) || size < 16 || size > 512) throw new Error('--size must be a whole number from 16 to 512');
+  const asked = opt('--size'), size = asked === undefined ? undefined : Number(asked), out = resolve(opt('--out', join(here, '../public/volumes')));
+  if (size !== undefined && (!Number.isInteger(size) || size < 16 || size > 512)) throw new Error('--size must be a whole number from 16 to 512');
   const ids = !args.length || args.includes('all') ? RECIPE_IDS : args;
   mkdirSync(out, { recursive: true });
   const index = [];
