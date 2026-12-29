@@ -24,6 +24,8 @@ void RegisterPlanetDetailGpuCheck();
 void UnregisterPlanetDetailGpuCheck();
 void RegisterPlanetLitTerrainSpike();
 void UnregisterPlanetLitTerrainSpike();
+void RegisterPlanetCloudCompareSpike();
+void UnregisterPlanetCloudCompareSpike();
 
 void FPlanetCompilerHostModule::StartupModule()
 {
@@ -39,10 +41,12 @@ void FPlanetCompilerHostModule::StartupModule()
     UToolsetRegistry::RegisterToolsetClass(UPlanetScaleTools::StaticClass());
     RegisterPlanetDetailGpuCheck();
     RegisterPlanetLitTerrainSpike();
+    RegisterPlanetCloudCompareSpike();
 }
 
 void FPlanetCompilerHostModule::ShutdownModule()
 {
+    UnregisterPlanetCloudCompareSpike();
     UnregisterPlanetLitTerrainSpike();
     UnregisterPlanetDetailGpuCheck();
     if(HostStatusCommand){IConsoleManager::Get().UnregisterConsoleObject(HostStatusCommand);HostStatusCommand=nullptr;}

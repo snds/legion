@@ -1,0 +1,166 @@
+// Cloud Lab cloud shapes, sampled inside Unreal's Volumetric Cloud material.
+// Motion and fine edge detail are rewritten from Cloud Lab by Lovis Odin (MIT; license text in
+// labs/cloud-compare/LICENSE-cloud-lab.txt). Unreal does the ray march, lighting and shadows.
+// Lengths here are kilometres. Cloud axes: x = Unreal Y, y = height above the cloud base, z = Unreal X.
+#pragma once
+
+struct FCloudShape
+{
+    int Kind;           // 1 storm tower, 2 thin ice cloud, 5 repeating low deck.
+    float3 Span;        // Size of the baked box.
+    float Center;       // Height of the box centre above the cloud base.
+    float3 Offset;      // Seeded shift into the noise.
+    float Erosion;
+    float BaseKm;       // Cloud base above the ground.
+    float RadiusKm;     // Planet radius. The planet's top is at the world origin.
+    float ExtinctionPerM;
+    float CellKm;       // Single clouds: one per cell of this size. The deck ignores it.
+    float Presence;     // Share of cells that hold a cloud; for the deck, share of sky left unbroken.
+    float Shear, Lift, Swirl;
+    float Seconds;
+    float PixelAngle;   // Size of one pixel at distance 1.
+};
+
+float CloudSat(float V) { return saturate(V); }
+float CloudMask(float D) { return smoothstep(-0.018, 0.181, D); }
+float CloudCell(float4 A) { return dot(A.gba, float3(0.64, 0.265, 0.095)) - 0.485; }
+float CloudTextureStrength(int Kind) { return Kind == 2 ? 0.55 : 1.0; }
+
+float4 CloudNoise(Texture3D T, SamplerState S, FCloudShape C, float3 P) { return T.SampleLevel(S, P + C.Offset, 0); }
+
+float2 CloudHash(float2 P)
+{
+    float3 Q = frac(float3(P.xyx) * float3(0.1031, 0.1030, 0.0973));
+    Q += dot(Q, Q.yzx + 33.33);
+    return frac((Q.xx + Q.yz) * Q.zy);
+}
+
+// Unreal world position (cm) -> cloud space (km). Height follows the planet's curve.
+float3 CloudSpace(FCloudShape C, float3 WorldCm)
+{
+    const float3 W = WorldCm * 1e-5;
+    const float3 FromCentre = W + float3(0, 0, C.RadiusKm);
+    const float Altitude = (dot(W, W) + 2.0 * C.RadiusKm * W.z) / (length(FromCentre) + C.RadiusKm);
+    // Ground distance, so spacing does not stretch towards the horizon.
+    const float Flat = length(W.xy);
+    const float Arc = Flat > 1e-3 ? C.RadiusKm * atan2(Flat, FromCentre.z) / Flat : 1.0;
+    return float3(W.y * Arc, Altitude - C.BaseKm, W.x * Arc);
+}
+
+// Scatters copies of a single cloud. The cell at the origin always holds one, unturned, for close views.
+bool CloudPlace(FCloudShape C, inout float3 P)
+{
+    if (C.Kind == 5) return true;
+    const float2 Id = floor(P.xz / C.CellKm + 0.5);
+    float2 Q = P.xz - Id * C.CellKm;
+    if (any(Id != 0))
+    {
+        const float2 H = CloudHash(Id + 17.0), G = CloudHash(Id + 71.0);
+        if (H.x > C.Presence) return false;
+        // Ice streaks share a wind direction; towers can face anywhere.
+        const float A = (G.x - 0.5) * (C.Kind == 2 ? 0.5 : 6.2831853);
+        const float Reach = 0.5 * length(C.Span.xz);
+        Q -= (float2(H.y, G.y) - 0.5) * max(0.0, C.CellKm - 2.0 * Reach);
+        Q = float2(cos(A) * Q.x - sin(A) * Q.y, sin(A) * Q.x + cos(A) * Q.y);
+    }
+    P.xz = Q;
+    return all(abs(Q) < 0.5 * C.Span.xz);
+}
+
+float3 CloudCoord(FCloudShape C, float3 P)
+{
+    float3 Uv = (P - float3(0, C.Center, 0)) / C.Span + 0.5;
+    if (C.Kind == 5) Uv.xz = 1.0 - abs(frac(Uv.xz * 0.5) * 2.0 - 1.0);  // Mirrored tiles.
+    return Uv;
+}
+float CloudWall(FCloudShape C, float3 P)
+{
+    const float3 E = abs((P - float3(0, C.Center, 0)) / C.Span);
+    return C.Kind == 5 ? E.y : max(max(E.x, E.y), E.z);
+}
+
+// Cloud Lab's advect(): the shape drifts, turns and billows within limits, still at the box's walls.
+float3 CloudAdvect(Texture3D CellsT, SamplerState CellsS, FCloudShape C, float3 P)
+{
+    const bool bDeck = C.Kind == 5;
+    const float H = CloudCoord(C, P).y, T = C.Seconds * 0.018;
+    float3 Q = P;
+    Q.x -= C.Shear * (bDeck ? T * 1.6 : sin(T) * 0.84) * (0.1 + H * H);
+    const float Spin = bDeck ? 0.0 : C.Swirl * 0.23 * sin(T * 0.86) * (0.4 + 0.7 * H);  // Turning a whole planet's deck about one point makes no sense.
+    Q.xz = float2(cos(Spin) * Q.x + sin(Spin) * Q.z, -sin(Spin) * Q.x + cos(Spin) * Q.z);
+    const float4 W = CloudNoise(CellsT, CellsS, C, Q * 0.126 + C.Seconds * float3(-0.0011, -0.00053, 0.00034));
+    const float Billow = sin(T * 1.27 + 0.54 * Q.x + 0.75 * Q.z) - sin(0.54 * Q.x + 0.75 * Q.z);
+    Q.y -= C.Lift * (0.22 * sin(T * 1.67) * (0.5 + W.r) + 0.142 * Billow) * smoothstep(0.05, 0.52, H);
+    Q += CloudTextureStrength(C.Kind) * (0.174 + 0.21 * C.Swirl * sin(0.68 * T)) * (W.rgb - 0.5);
+    Q.x += 0.09 * sin(0.017 * C.Seconds + 0.8 * P.y);
+    if (bDeck) Q.y += 0.34 * sin(Q.x * 0.43 + Q.z * 0.13 + C.Seconds * 0.002);
+    return lerp(Q, P, smoothstep(0.396, 0.499, CloudWall(C, P)));
+}
+
+// Cloud Lab's boundary(): fine detail on the edge. Each octave leaves once it is smaller than a pixel.
+float CloudBoundary(Texture3D CellsT, SamplerState CellsS, FCloudShape C, float3 P, float D, float PixelKm)
+{
+    const float3 Scroll = C.Seconds * float3(-0.0031, -0.0018, 0.00048);
+    if (C.Kind == 2)
+    {
+        P.y -= 0.24 * sin(0.75 * P.x + 0.48 * P.z + C.Offset.z * 4.0) + 0.13 * P.x - 0.019 * P.x * P.x;
+        P *= float3(0.082, 1.73, 0.62);
+    }
+    const float4 A = CloudNoise(CellsT, CellsS, C, P * 1.48 + Scroll);
+    float Ripple = (0.207 * CloudCell(A) + 0.101 * (A.r - 0.5)) * (1.0 - smoothstep(0.03, 0.15, PixelKm));
+    if (PixelKm < 0.05)
+    {
+        const float4 B = CloudNoise(CellsT, CellsS, C, P * 3.84 + 0.047 * (A.brg - 0.5) + Scroll * 1.72);
+        Ripple += 0.096 * CloudCell(B) * (1.0 - smoothstep(0.01, 0.05, PixelKm));
+        if (PixelKm < 0.02)
+        {
+            const float4 E = CloudNoise(CellsT, CellsS, C, P * 9.5 + 0.052 * (B.rab - 0.5) + Scroll * 2.96);
+            Ripple += (0.052 * CloudCell(E) + 0.029 * (E.r - 0.5)) * (1.0 - smoothstep(0.004, 0.02, PixelKm));
+        }
+    }
+    return D + C.Erosion * Ripple * CloudTextureStrength(C.Kind);
+}
+
+// Distance to the edge (km, positive inside) before fine detail; -1 in clear air.
+float CloudField(Texture3D FieldT, SamplerState FieldS, Texture3D CellsT, SamplerState CellsS, FCloudShape C,
+    float3 WorldCm, float3 EyeCm, out float3 P, out float PixelKm)
+{
+    PixelKm = length(WorldCm - EyeCm) * 1e-5 * C.PixelAngle;
+    P = CloudSpace(C, WorldCm);
+    const float3 Raw = P;
+    if (abs(P.y - C.Center) > 0.5 * C.Span.y || !CloudPlace(C, P)) return -1.0;
+    P = CloudAdvect(CellsT, CellsS, C, P);
+    // Coarser levels average the edge away and lose most of the cover from orbit.
+    const float Lod = clamp(log2(max(PixelKm, 1e-4) * 160.0 / C.Span.x), 0.0, 1.0);
+    float D = FieldT.SampleLevel(FieldS, CloudCoord(C, P), Lod).r - 0.5;
+    if (C.Kind == 5 && C.Presence < 1.0)
+    {
+        // Broad gaps, several tiles wide, stand in for the weather map.
+        const float2 G = Raw.xz;
+        const float Broad = CellsT.SampleLevel(CellsS, float3(G.x, 7.0, G.y) * 0.0021 + 0.37, 0).r * 0.65
+                          + CellsT.SampleLevel(CellsS, float3(G.x, 3.0, G.y) * 0.0073 + 0.11, 0).r * 0.35;
+        D -= 1.2 * smoothstep(0.0, 0.16, Broad - lerp(0.36, 0.72, C.Presence));
+    }
+    return D;
+}
+
+float CloudShapeExtinction(Texture3D FieldT, SamplerState FieldS, Texture3D CellsT, SamplerState CellsS,
+    FCloudShape C, float3 WorldCm, float3 EyeCm)
+{
+    float3 P; float PixelKm;
+    float D = CloudField(FieldT, FieldS, CellsT, CellsS, C, WorldCm, EyeCm, P, PixelKm);
+    const float Skirt = 0.15 * CloudTextureStrength(C.Kind) * min(1.48, C.Erosion * 0.74);
+    if (D < -Skirt - 0.016) return 0.0;
+    if (D < 0.39) D = CloudBoundary(CellsT, CellsS, C, P, D, PixelKm);
+    return CloudMask(D) * C.ExtinctionPerM;
+}
+
+// Cheap test Unreal runs first; it skips the full evaluation where this is zero. The margin covers
+// the fine detail, which can push the edge outwards.
+float CloudShapeGate(Texture3D FieldT, SamplerState FieldS, Texture3D CellsT, SamplerState CellsS,
+    FCloudShape C, float3 WorldCm, float3 EyeCm)
+{
+    float3 P; float PixelKm;
+    const float D = CloudField(FieldT, FieldS, CellsT, CellsS, C, WorldCm, EyeCm, P, PixelKm);
+    return D > -0.24 ? 1.0 : 0.0;
+}
