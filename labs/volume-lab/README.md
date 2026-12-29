@@ -33,7 +33,8 @@ npm run volumes:test
    Pillars have bright rims: nobody painted them. Visible starlight is traced too, for dust.
 3. **File** (`src/format.mjs`). A `.gvol` holds three emitters (hydrogen, oxygen, sulfur), dust, and a coarser
    grid of starlight. One byte per value. The emitters are not colors, so natural and Hubble-style color are a
-   switch in the viewer, with no new bake.
+   switch in the viewer, with no new bake. The file says what each of its channels means and which renderer draws
+   it, so other kinds of volume fit the same format.
 4. **Draw** (`src/runtime/`). One shader for every object. It jumps over empty space, takes longer steps when
    far away, and adds fine detail when close. The camera can go inside. Stars look up the dust in front of
    them, so gas dims and reddens them.
@@ -76,8 +77,8 @@ Only this one fast machine was measured. Stills of every object are in `docs/`.
 
 - **Still gas.** Nothing drifts or evolves. That was the brief.
 - **Not in the game yet.** The lab does not touch Legion's scene, its floating origin, or its LOD.
-- **Web only so far.** The file is plain bytes and the recipes have no engine code, so Unreal can use the same
-  bakes, but no Unreal importer exists.
+- **Two runtimes.** The web viewer here, and the Unreal importer in
+  `engine/unreal/PlanetCompilerHost/Plugins/LegionVolumes`. Both read the same test files.
 - **Simplified light.** Ultraviolet light travels in straight lines, and bounced light is an estimate.
 - **Generated detail.** Only the Pillars' overall shape and depth order come from data. Their feet are extended
   downward and buried in a generated cloud bank, because the model's are closed and rounded.
@@ -95,9 +96,9 @@ Only this one fast machine was measured. Stills of every object are in `docs/`.
 
 ## Unreal test (2026-12-29)
 
-The same `.gvol` files draw in Legion's Unreal 5.8 project on an M3 Max. The console command is
-`PlanetCompiler.GasVolumeSpike <file.gvol>` (options are in the header of `PlanetGasVolumeSpike.cpp`).
-It is a test, not the importer: it saves no asset, and the file format is still open.
+The same `.gvol` files draw in Legion's Unreal 5.8 project on an M3 Max. These numbers
+come from a first test, a console command that has since become the importer in
+`engine/unreal/PlanetCompilerHost/Plugins/LegionVolumes`.
 
 ![Unreal left, web viewer right](docs/unreal/1-pillars-unreal-left-web-right.jpg)
 ![A stand-in ship crossing the gas](docs/unreal/2-ship-and-lamps.jpg)
@@ -114,7 +115,7 @@ frame was 24.0 ms with no gas, so whole-frame numbers here say little about a fi
 
 The web viewer's 7.4 ms draws the gas at half width and half height while moving, so compare it with 11.5, not 28.5.
 
-**Unreal's own Heterogeneous Volumes** (option `hv`) can draw the same textures, and Unreal lights then light
+**Unreal's own Heterogeneous Volumes** can draw the same textures, and Unreal lights then light
 the gas. It took 12.8 ms, or 17.8 ms with the gas shading itself, against 29.9 ms for our march in the same
 setup. It leaves out our fine detail and looks much softer. With the project's ray tracing on, the editor
 froze for about 20 minutes and was stopped; these runs had ray tracing off.
@@ -122,11 +123,8 @@ froze for about 20 minutes and was stopped; these runs had ray tracing off.
 **OpenVDB import** is compiled only for Windows and Linux in 5.8 (`SparseVolumeTexture.Build.cs`).
 
 Known faults:
-- Inside the gas, a faint straight line crosses the picture (`docs/unreal/3-inside-the-gas.jpg`). Cause not found yet.
-- Every object compiles its own shader, which can take over a minute. The importer should use material parameters.
 - Dust dims what is behind it but does not redden it, because Unreal's blend takes one opacity value.
 - Not tested: a moving camera, slower machines, a packaged build.
 
-What the importer's format should allow, before it is fixed: name what each channel means in the header, and
-make the light grid optional. Planet clouds need density and distance to the cloud's edge, and no baked
-starlight, because their sun moves.
+Fixed since then: `docs/unreal/3-inside-the-gas.jpg` shows a faint straight line across the gas. Blocks of thin
+haze skip the fine detail, and the switch was abrupt, so block edges showed. The switch is now gradual.

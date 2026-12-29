@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
-import { decodeByte, encodeByte, fromPlanes, pack, toPlanes, unpack } from '../src/format.mjs';
+import { decodeByte, decodeChannel, encodeByte, findRole, fromPlanes, pack, toPlanes, unpack } from '../src/format.mjs';
 import { RECIPE_IDS, loadRecipe } from '../bake/recipes/index.mjs';
 import { DUST_RGB, traceLight, coarseLight } from '../bake/passes.mjs';
 import { bake } from '../bake/bake.mjs';
@@ -19,21 +19,39 @@ test('planes round-trip', () => {
 });
 
 test('file round-trips and rejects damage', async () => {
+  const inflate = (b) => inflateSync(b), ch = (role, code = 'log') => ({ name: role, role, code, max: 1 });
   const main = Uint8Array.from({ length: 4 * 64 }, (_, i) => i & 255), light = Uint8Array.from({ length: 3 * 8 }, (_, i) => i);
-  const f = pack({ version: 1, grid: [4, 4, 4], lightGrid: [2, 2, 2] }, main, light, deflateSync), r = await unpack(f, (b) => inflateSync(b));
-  assert.deepEqual(r.main, main); assert.deepEqual(r.light, light);
+  const f = pack({ id: 't' }, [
+    { name: 'main', size: [4, 4, 4], channels: ['a', 'b', 'c', 'd'].map((r) => ch(r)), data: main },
+    { name: 'light', size: [2, 2, 2], channels: ['x', 'x', 'x'].map((r) => ch(r)), data: light },
+  ], deflateSync), r = await unpack(f, inflate);
+  assert.deepEqual(r.grids.map((g) => g.data), [main, light]);
+  assert.equal(findRole(r.grids, 'x').grid.name, 'light'); assert.deepEqual(findRole(r.grids, 'x').at, [0, 1, 2]); assert.equal(findRole(r.grids, 'none'), null);
   await assert.rejects(unpack(new Uint8Array(20), (b) => b), /Not a \.gvol/);
+  await assert.rejects(unpack(f.slice(0, -4), inflate), /ends inside grid "light"/);
+  assert.throws(() => pack({}, [{ name: 'bad', size: [4, 4, 4], channels: [ch('a')], data: light }], deflateSync), /does not match/);
+});
+
+test('a kind of volume the lab has never seen still loads: two channels, signed distance, no starlight', async () => {
+  const edge = { name: 'edge distance', role: 'edge-distance', code: 'linear', min: -500, max: 500, unit: 'm' };
+  const data = Uint8Array.from({ length: 2 * 27 }, (_, i) => i * 4);
+  const f = pack({ id: 'cloud', renderer: 'planet-cloud', settings: { base: 800 }, later: true }, [{ name: 'shape', size: [3, 3, 3], wrap: 'repeat', channels: [edge, { name: 'density', role: 'density', code: 'linear', min: 0, max: 1 }], data }], deflateSync);
+  const r = await unpack(f, (b) => inflateSync(b));
+  assert.equal(r.header.renderer, 'planet-cloud'); assert.deepEqual(r.grids[0].data, data); assert.equal(r.grids[0].wrap, 'repeat');
+  assert.equal(decodeChannel(0, edge), -500); assert.equal(decodeChannel(255, edge), 500);
+  assert.equal(findRole(r.grids, 'starlight'), null);
+  assert.throws(() => decodeChannel(1, { code: 'new', max: 1 }), /Unknown channel code/);
 });
 
 test('every object bakes, has something to show, and is empty at its walls', async () => {
   for (const id of RECIPE_IDS) {
-    const b = await bake(id, { size: 32 }), [nx, ny, nz] = b.header.grid;
-    assert.ok(b.main.some((v) => v > 40), `${id} is empty`);
+    const b = await bake(id, { size: 32 }), { size: [nx, ny, nz], data: main } = b.grids[0];
+    assert.ok(main.some((v) => v > 40), `${id} is empty`);
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       if (i && j && k && i < nx - 1 && j < ny - 1 && k < nz - 1) continue;
       const o = ((k * ny + j) * nx + i) * 4;
       // Coarse grids sample the fade early; anything visible would be far above this.
-      for (let c = 0; c < 4; c++) assert.ok(decodeByte(b.main[o + c], 1) < 0.1, `${id} touches the wall at ${i},${j},${k}`);
+      for (let c = 0; c < 4; c++) assert.ok(decodeByte(main[o + c], 1) < 0.1, `${id} touches the wall at ${i},${j},${k}`);
     }
   }
 });

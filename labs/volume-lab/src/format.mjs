@@ -1,18 +1,27 @@
-// .gvol — one file format for every baked gas object. Shared by the baker and the viewer.
+// .gvol — one file format for every baked volume. Shared by the baker, the viewer and the Unreal importer.
 //
 //   bytes 0-3   "GVOL"
 //   bytes 4-7   header length, uint32 little-endian
-//   header      JSON (UTF-8): object facts, grid sizes, code ranges, palettes, lights
-//   payload     deflate of: main grid (4 planes), then light grid (3 planes)
+//   header      JSON (UTF-8), see below
+//   payload     one deflate block per grid, in header order
 //
-// MAIN grid, RGBA. R, G, B are three EMITTERS, not screen colors. The header's palettes say
-// what color each emitter is, so one bake can be shown in natural or Hubble-style color.
-// A is extinction: how much light dust removes per unit length.
-// LIGHT grid, RGB, coarser. Starlight arriving at each point, already dimmed by dust on the way.
+// The header describes itself, so new kinds of volume need no new file format:
+//   renderer    who knows how to draw this ("baked-gas" today). A reader without that renderer can still load the grids.
+//   settings    belongs to the renderer. Nothing else may depend on what is in it.
+//   grids[]     { name, size: [x, y, z], bytes, wrap?: "clamp" | "repeat" | "mirror", channels[] }
+//   channels[]  { name, role, code: "log" | "linear", min?, max }   1 to 4 per grid, one byte each
+// Readers find data by ROLE, never by position. They ignore grids, roles and header fields they do not know.
+// `version` goes up only when an old reader would get something WRONG, not when something is added.
 //
-// Every value is stored as one byte on a log curve, because gas spans a brightness range
-// far wider than 255 even steps can hold.
+// Roles used by "baked-gas":
+//   emission    light the gas makes. Three EMITTERS, not screen colors: palettes in settings color them.
+//   extinction  how much light dust removes per unit length
+//   starlight   optional: light reaching each point, already dimmed by dust on the way (red, green, blue)
+//
+// "log" puts a byte on a log curve, because gas spans a brightness range far wider than 255 even steps
+// can hold. "linear" runs evenly from min to max and suits signed values such as distance to an edge.
 
+export const VERSION = 2;
 export const LOG_K = 255; // curve strength: value = max * (e^(b * ln(1+K)) - 1) / K
 
 export function encodeByte(v, max) {
@@ -50,16 +59,28 @@ export function fromPlanes(planes, channels, nx) {
   return out;
 }
 
-export function pack(header, main, light, deflate) {
-  const a = toPlanes(main, 4, header.grid[0]), b = toPlanes(light, 3, header.lightGrid[0]);
-  const raw = new Uint8Array(a.length + b.length);
-  raw.set(a); raw.set(b, a.length);
-  const body = deflate(raw);
-  const h = new TextEncoder().encode(JSON.stringify(header));
-  const out = new Uint8Array(8 + h.length + body.length);
+/** What a stored byte means, for either code. */
+export function decodeChannel(b, { code, min = 0, max }) {
+  if (code === 'log') return decodeByte(b, max);
+  if (code === 'linear') return min + (b / 255) * (max - min);
+  throw new Error(`Unknown channel code "${code}"`);
+}
+
+/** `grids` = [{ name, size, channels, data }], data being interleaved bytes. */
+export function pack(header, grids, deflate) {
+  const blocks = [], list = grids.map(({ data, ...g }) => {
+    const [x, y, z] = g.size, n = g.channels.length;
+    if (n < 1 || n > 4 || data.length !== x * y * z * n) throw new Error(`Grid "${g.name}" does not match its size and channels`);
+    const block = deflate(toPlanes(data, n, x)); blocks.push(block);
+    return { ...g, bytes: block.length };
+  });
+  const h = new TextEncoder().encode(JSON.stringify({ ...header, version: VERSION, grids: list }));
+  const out = new Uint8Array(8 + h.length + blocks.reduce((a, b) => a + b.length, 0));
   out.set([71, 86, 79, 76]);
   new DataView(out.buffer).setUint32(4, h.length, true);
-  out.set(h, 8); out.set(body, 8 + h.length);
+  out.set(h, 8);
+  let o = 8 + h.length;
+  for (const b of blocks) { out.set(b, o); o += b.length; }
   return out;
 }
 
@@ -67,11 +88,24 @@ export function pack(header, main, light, deflate) {
 export async function unpack(bytes, inflate) {
   if (bytes[0] !== 71 || bytes[1] !== 86 || bytes[2] !== 79 || bytes[3] !== 76) throw new Error('Not a .gvol file');
   const n = new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + n)));
-  if (header.version !== 1) throw new Error(`.gvol version ${header.version} is not supported`);
-  const raw = await inflate(bytes.subarray(8 + n));
-  const [x, y, z] = header.grid, [lx, ly, lz] = header.lightGrid;
-  const nm = x * y * z * 4, nl = lx * ly * lz * 3;
-  if (raw.length !== nm + nl) throw new Error(`.gvol payload is ${raw.length} bytes, expected ${nm + nl}`);
-  return { header, main: fromPlanes(raw.subarray(0, nm), 4, x), light: fromPlanes(raw.subarray(nm), 3, lx) };
+  const { grids: list, ...header } = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + n)));
+  if (header.version !== VERSION) throw new Error(`.gvol version ${header.version} is not supported. Bake it again.`);
+  const grids = [];
+  let o = 8 + n;
+  for (const g of list) {
+    if (o + g.bytes > bytes.length) throw new Error(`.gvol file ends inside grid "${g.name}"`);
+    const [x, y, z] = g.size, raw = await inflate(bytes.subarray(o, o + g.bytes)), want = x * y * z * g.channels.length;
+    if (raw.length !== want) throw new Error(`Grid "${g.name}" is ${raw.length} bytes, expected ${want}`);
+    grids.push({ ...g, data: fromPlanes(raw, g.channels.length, x) }); o += g.bytes;
+  }
+  return { header, grids };
+}
+
+/** The first grid holding `role`, with the indexes of its channels, or null. */
+export function findRole(grids, role) {
+  for (const grid of grids) {
+    const at = grid.channels.flatMap((c, i) => (c.role === role ? [i] : []));
+    if (at.length) return { grid, at };
+  }
+  return null;
 }

@@ -11,7 +11,7 @@
     "volumes:bake": "node labs/volume-lab/bake/bake.mjs",
     "volumes:dev": "vite --config labs/volume-lab/vite.config.ts",
     "volumes:build": "tsc -p labs/volume-lab && vite build --config labs/volume-lab/vite.config.ts",
-    "volumes:test": "node --test labs/volume-lab/tests/volume.test.mjs && vitest run --root labs/volume-lab tests/skip.test.ts",
+    "volumes:test": "node --test labs/volume-lab/tests/volume.test.mjs && vitest run --root labs/volume-lab tests/skip.test.ts tests/fixtures.test.ts",
     "accept:legion": "PLAYWRIGHT_BROWSERS_PATH=0 node scripts/legion-accept.mjs",
     "accept:continuum": "PLAYWRIGHT_BROWSERS_PATH=0 node scripts/continuum-accept.mjs",
     "accept:continuum:stills": "PLAYWRIGHT_BROWSERS_PATH=0 node scripts/continuum-accept.mjs --only stills",

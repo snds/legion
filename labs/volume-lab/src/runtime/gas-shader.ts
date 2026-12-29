@@ -7,6 +7,7 @@ export const volumeGLSL = /* glsl */ `
   uniform sampler3D uMain;      // RGB = three emitters, A = dust, all log-coded
   uniform sampler3D uLight;     // starlight reaching each point, log-coded
   uniform sampler3D uSkip;      // how far it is safe to jump through empty space
+  uniform sampler3D uHaze;      // 1 where gas is smooth and thin. Blended between blocks, or their edges show as lines
   uniform vec3  uHalf;          // half-size of the box, in volume units
   uniform vec3  uEmitMax;
   uniform float uDustMax;
@@ -73,17 +74,17 @@ export const gasFragment = /* glsl */ `
       if (t >= span.y) break;
       vec3 p = uEye + rd * t, uvw = toUvw(p);
 
-      vec2 map = texture(uSkip, uvw).rg; float jump = map.r * 255.0;
+      float jump = texture(uSkip, uvw).r * 255.0;
       // One block less than measured, because the ray may already be at the near edge of its own block.
       if (jump > 0.5) { t += max((jump - 1.0) * uSkipCell, uVoxel * 2.0); first = true; continue; }
 
       // Never finer than a pixel can show, so distant gas costs less on its own.
-      bool haze = map.g > 0.5;
-      float dt = max(uVoxel * (haze ? 3.0 : uStep), t * uPixel * 0.8);
+      float haze = smoothstep(0.5, 1.0, texture(uHaze, uvw).r); // still 0 at the edge of a haze block
+      float dt = max(uVoxel * mix(uStep, 3.0, haze), t * uPixel * 0.8);
       if (first) { t += dt * jitter; first = false; p = uEye + rd * t; uvw = toUvw(p); }
 
       // Detail fades out once it would be smaller than a pixel.
-      float fade = haze ? 0.0 : uDetail * (1.0 - smoothstep(0.25, 1.0, t * uPixel * uDetailScale * 10.0));
+      float fade = (1.0 - haze) * uDetail * (1.0 - smoothstep(0.25, 1.0, t * uPixel * uDetailScale * 10.0));
       vec4 n = vec4(0.5), n2 = vec4(0.5);
       if (fade > 0.01) {
         n  = texture(uNoise, p * uDetailScale * 0.125);

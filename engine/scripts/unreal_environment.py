@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT / "unreal/PlanetCompilerHost/PlanetCompilerHost.uproject"
 # Xcode versions verified with UE 5.8 for this host. 26.1.1 is the original setup; 27.2 was
 # verified on Voyager-2 on 2026-12-12 (host build, Metal shaders, PlanetCompiler.DetailGpuCheck);
-# 27.3 on 2026-12-28 (host build, Metal shaders, PlanetCompiler.GasVolumeSpike).
+# 27.3 on 2026-12-28 (host build, Metal shaders, baked gas drawn on screen).
 # Xcode 26 and later ship the Metal compiler separately: xcodebuild -downloadComponent MetalToolchain.
 VERIFIED_XCODE = ("26.1.1", "27.2", "27.3")
 EXPECTED_XCODE = VERIFIED_XCODE[0]

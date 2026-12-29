@@ -53,11 +53,16 @@ export async function bake(id, { size: asked, threads = availableParallelism() }
   }
   for (let i = 0; i < ln * 3; i++) lb[i] = encodeByte(light[i], lightMax);
   const header = {
-    version: 1, id, name: r.name, kind: r.kind, note: r.note, credit: r.credit ?? null,
-    half: r.half, sizePc: r.sizePc, grid, lightGrid, emitMax, dustMax, lightMax,
-    emitters: r.emitters, palettes: r.palettes, look: r.look, lights: r.lights.map(({ pos, color, show, size }) => ({ pos, color, show: show ?? true, size: size ?? 1 })),
+    id, name: r.name, kind: r.kind, note: r.note, credit: r.credit ?? null, half: r.half, sizePc: r.sizePc,
+    renderer: 'baked-gas',
+    settings: { palettes: r.palettes, look: r.look, lights: r.lights.map(({ pos, color, show, size }) => ({ pos, color, show: show ?? true, size: size ?? 1 })) },
   };
-  return { header, main, light: lb, bytes: pack(header, main, lb, (b) => deflateSync(b, { level: 9 })), ms: performance.now() - t0 };
+  const channel = (name, role, max) => ({ name, role, code: 'log', max });
+  const grids = [
+    { name: 'main', size: grid, data: main, channels: [...r.emitters.map((e, c) => channel(e, 'emission', emitMax[c])), channel('dust', 'extinction', dustMax)] },
+    { name: 'light', size: lightGrid, data: lb, channels: ['red', 'green', 'blue'].map((c) => channel(c, 'starlight', lightMax)) },
+  ];
+  return { header, grids, bytes: pack(header, grids, (b) => deflateSync(b, { level: 9 })), ms: performance.now() - t0 };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -71,7 +76,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const b = await bake(id, { size });
     writeFileSync(join(out, `${id}.gvol`), b.bytes);
     index.push({ id, name: b.header.name, kind: b.header.kind });
-    console.log(`${id.padEnd(18)} ${b.header.grid.join('x').padEnd(12)} ${(b.bytes.length / 1e6).toFixed(2)} MB  ${(b.ms / 1000).toFixed(1)} s  max ${b.header.emitMax.map((v) => v.toPrecision(3)).join(' ')} dust ${b.header.dustMax.toPrecision(3)} light ${b.header.lightMax.toPrecision(3)}`);
+    const [main, light] = b.grids;
+    console.log(`${id.padEnd(18)} ${main.size.join('x').padEnd(12)} ${(b.bytes.length / 1e6).toFixed(2)} MB  ${(b.ms / 1000).toFixed(1)} s  max ${main.channels.map((c) => `${c.name} ${c.max.toPrecision(3)}`).join(', ')}, light ${light.channels[0].max.toPrecision(3)}`);
   }
   if (ids.length === RECIPE_IDS.length) writeFileSync(join(out, 'index.json'), JSON.stringify(index, null, 1));
 }

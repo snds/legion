@@ -9,26 +9,42 @@
 import {
   AdditiveBlending, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CustomBlending, Data3DTexture,
   GLSL3, LinearFilter, Matrix3, Matrix4, Mesh, NearestFilter, OneFactor, OneMinusSrcAlphaFactor,
-  PerspectiveCamera, Points, RGBAFormat, RGFormat, RepeatWrapping, ShaderMaterial, UnsignedByteType, Vector3,
+  PerspectiveCamera, Points, RGBAFormat, RedFormat, RepeatWrapping, ShaderMaterial, UnsignedByteType, Vector3,
 } from 'three';
-import { encodeByte, unpack } from '../format.mjs';
+import { encodeByte, findRole, unpack, type FileHeader, type Grid } from '../format.mjs';
 import { gasFragment, gasVertex, starFragment, starVertex } from './gas-shader';
 
 export type Vec3 = [number, number, number];
-export interface GvolHeader {
-  version: number; id: string; name: string; kind: string; note: string; credit: string | null;
-  half: Vec3; sizePc: number; grid: Vec3; lightGrid: Vec3;
-  emitMax: Vec3; dustMax: number; lightMax: number;
-  emitters: string[]; palettes: Record<string, Vec3[]>;
+/** What a "baked-gas" file puts in its settings. */
+interface GasSettings {
+  palettes: Record<string, Vec3[]>;
   look: { palette: string; exposure: number; density: number; scatter?: number; detail: number; detailScale: number;
     view: { yaw: number; pitch: number; dist: number; fov: number; target?: Vec3 } };
   lights: { pos: Vec3; color: Vec3; show: boolean; size: number }[];
+}
+/** One gas object, read out of the file by role. */
+export interface GasInfo extends FileHeader, GasSettings {
+  sizePc: number; grid: Vec3; lightGrid: Vec3; emitMax: Vec3; dustMax: number; lightMax: number;
+}
+export function readGas(header: FileHeader, grids: Grid[]): { info: GasInfo; main: Uint8Array; light: Uint8Array } {
+  if (header.renderer !== 'baked-gas') throw new Error(`"${header.id}" needs the renderer "${header.renderer}", which this viewer does not have`);
+  const glow = findRole(grids, 'emission'), dust = findRole(grids, 'extinction'), star = findRole(grids, 'starlight');
+  // The shader reads all four from one texture in this order.
+  if (!glow || !dust || glow.grid !== dust.grid || glow.at.join() !== '0,1,2' || dust.at.join() !== '3') throw new Error(`"${header.id}" must hold three emission channels, then extinction, in one grid`);
+  if (star && star.grid.channels.length !== 3) throw new Error(`"${header.id}" must hold starlight as three channels`);
+  if ([glow.grid, star?.grid].some((g) => g?.channels.some((c) => c.code !== 'log'))) throw new Error(`"${header.id}" must store gas on the log curve`);
+  const ch = glow.grid.channels;
+  return {
+    info: { ...header, ...(header.settings as GasSettings), sizePc: header.sizePc ?? 1, grid: glow.grid.size, lightGrid: star?.grid.size ?? [1, 1, 1],
+      emitMax: [ch[0].max, ch[1].max, ch[2].max], dustMax: ch[3].max, lightMax: star?.grid.channels[0].max ?? 0 },
+    main: glow.grid.data, light: star?.grid.data ?? new Uint8Array(3),
+  };
 }
 export interface GasStar { pos: Vec3; color: Vec3; size: number }
 
 const BLOCK = 4; // cells per side of one skip block
 
-function tex3(data: Uint8Array, [x, y, z]: Vec3, format: typeof RGBAFormat | typeof RGFormat, linear = true): Data3DTexture {
+function tex3(data: Uint8Array, [x, y, z]: Vec3, format: typeof RGBAFormat | typeof RedFormat, linear = true): Data3DTexture {
   const t = new Data3DTexture(data as Uint8Array<ArrayBuffer>, x, y, z);
   t.format = format; t.type = UnsignedByteType; t.unpackAlignment = 1;
   t.minFilter = t.magFilter = linear ? LinearFilter : NearestFilter;
@@ -121,7 +137,7 @@ async function inflate(b: Uint8Array): Promise<Uint8Array> {
 }
 
 export class GasVolume extends Mesh<BoxGeometry, ShaderMaterial> {
-  readonly header: GvolHeader;
+  readonly header: GasInfo;
   private readonly starMats: ShaderMaterial[] = [];
   private readonly inv = new Matrix4();
 
@@ -131,15 +147,14 @@ export class GasVolume extends Mesh<BoxGeometry, ShaderMaterial> {
     return GasVolume.from(new Uint8Array(await r.arrayBuffer()));
   }
   static async from(bytes: Uint8Array): Promise<GasVolume> {
-    const { header, main, light } = await unpack(bytes, inflate);
-    return new GasVolume(header as GvolHeader, main, light);
+    const { header, grids } = await unpack(bytes, inflate), { info, main, light } = readGas(header, grids);
+    return new GasVolume(info, main, light);
   }
 
-  constructor(h: GvolHeader, main: Uint8Array, light: Uint8Array) {
+  constructor(h: GasInfo, main: Uint8Array, light: Uint8Array) {
     const skip = buildSkip(main, h.grid), voxel = 2 / Math.max(...h.grid);
     // Thin = a long step through it hides under 6 percent of the light behind.
-    const haze = buildHaze(main, h.grid, encodeByte(0.06 / (3 * voxel), h.dustMax)), map = new Uint8Array(skip.data.length * 2);
-    for (let i = 0; i < skip.data.length; i++) { map[i * 2] = skip.data[i]; map[i * 2 + 1] = haze[i]; }
+    const haze = buildHaze(main, h.grid, encodeByte(0.06 / (3 * voxel), h.dustMax));
     // GPUs have no 3-byte texture format worth using, so pad the light grid to four.
     const rgba = new Uint8Array(light.length / 3 * 4);
     for (let i = 0, o = 0; i < light.length; i += 3, o += 4) { rgba[o] = light[i]; rgba[o + 1] = light[i + 1]; rgba[o + 2] = light[i + 2]; rgba[o + 3] = 255; }
@@ -149,7 +164,7 @@ export class GasVolume extends Mesh<BoxGeometry, ShaderMaterial> {
       blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
       uniforms: {
         uMain: { value: tex3(main, h.grid, RGBAFormat) }, uLight: { value: tex3(rgba, h.lightGrid, RGBAFormat) },
-        uSkip: { value: tex3(map, skip.dims, RGFormat, false) }, uNoise: { value: sharedNoise() },
+        uSkip: { value: tex3(skip.data, skip.dims, RedFormat, false) }, uHaze: { value: tex3(haze, skip.dims, RedFormat) }, uNoise: { value: sharedNoise() },
         uHalf: { value: new Vector3(...h.half) }, uEmitMax: { value: new Vector3(...h.emitMax) },
         uDustMax: { value: h.dustMax }, uLightMax: { value: h.lightMax },
         uVoxel: { value: voxel }, uSkipCell: { value: voxel * BLOCK },
@@ -202,7 +217,7 @@ export class GasVolume extends Mesh<BoxGeometry, ShaderMaterial> {
   }
 
   dispose(): void {
-    for (const k of ['uMain', 'uLight', 'uSkip']) (this.material.uniforms[k].value as Data3DTexture).dispose();
+    for (const k of ['uMain', 'uLight', 'uSkip', 'uHaze']) (this.material.uniforms[k].value as Data3DTexture).dispose();
     this.geometry.dispose(); this.material.dispose(); this.starMats.forEach((m) => m.dispose());
   }
 }

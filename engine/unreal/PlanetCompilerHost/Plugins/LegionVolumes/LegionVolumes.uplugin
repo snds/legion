@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Legion Volumes",
+  "Description": "Imports baked volumes (.gvol) and draws them. New file types and new looks register themselves.",
+  "Category": "Rendering",
+  "CreatedBy": "Legion",
+  "CanContainContent": true,
+  "EnabledByDefault": true,
+  "Modules": [
+    { "Name": "LegionVolumes", "Type": "Runtime", "LoadingPhase": "PostConfigInit" },
+    { "Name": "LegionVolumesEditor", "Type": "Editor", "LoadingPhase": "Default" }
+  ]
+}

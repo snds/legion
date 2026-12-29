@@ -15,8 +15,7 @@ struct FGasSettings
     float DustMax;
     float LightMax;
     float Voxel;
-    float SkipCell;
-    float3 Palette0, Palette1, Palette2;  // One colour per emitter.
+    float3 PaletteFirst, PaletteSecond, PaletteThird;  // One colour per emitter.
     float Exposure;
     float Density;
     float Scatter;
@@ -29,7 +28,7 @@ struct FGasSettings
 // Returns light added (rgb) and how much of the background is hidden (a): premultiplied.
 // TScene is the distance to the first solid surface, so a ship can stand inside the gas.
 float4 GasMarch(Texture3D Main, SamplerState MainS, Texture3D Light, SamplerState LightS, Texture3D Skip, SamplerState SkipS,
-    Texture3D Noise, SamplerState NoiseS, FGasSettings G, float3 Eye, float3 Rd, float TScene, float Jitter)
+    Texture3D Haze, SamplerState HazeS, Texture3D Noise, SamplerState NoiseS, FGasSettings G, float3 Eye, float3 Rd, float TScene, float Jitter)
 {
     Rd += float3(Rd.x == 0.0, Rd.y == 0.0, Rd.z == 0.0) * 1e-6;
     const float3 Inv = 1.0 / Rd, A = (-G.Half - Eye) * Inv, B = (G.Half - Eye) * Inv;
@@ -37,22 +36,23 @@ float4 GasMarch(Texture3D Main, SamplerState MainS, Texture3D Light, SamplerStat
     float T = max(max(Lo.x, max(Lo.y, Lo.z)), 0.0);
     const float TEnd = min(min(Hi.x, min(Hi.y, Hi.z)), TScene);
 
+    const float SkipCell = G.Voxel * 4.0;  // One skip block is 4 cells wide.
     float3 L = 0.0, Tr = 1.0;
     bool bFirst = true;
     [loop] for (int I = 0; I < G.MaxSteps && T < TEnd; I++)
     {
         float3 P = Eye + Rd * T, Uvw = P / G.Half * 0.5 + 0.5;
-        const float2 Map = Skip.SampleLevel(SkipS, Uvw, 0).rg;
-        const float Jump = Map.r * 255.0;
+        const float Jump = Skip.SampleLevel(SkipS, Uvw, 0).r * 255.0;
         // One block less than measured: the ray may already be at the near edge of its own block.
-        if (Jump > 0.5) { T += max((Jump - 1.0) * G.SkipCell, G.Voxel * 2.0); bFirst = true; continue; }
+        if (Jump > 0.5) { T += max((Jump - 1.0) * SkipCell, G.Voxel * 2.0); bFirst = true; continue; }
 
-        const bool bHaze = Map.g > 0.5;
-        const float Full = max(G.Voxel * (bHaze ? 3.0 : 0.9), T * G.Pixel * 0.8);
+        // Blended between blocks and still 0 at the edge of a haze block, or block edges show as lines.
+        const float HazeW = smoothstep(0.5, 1.0, Haze.SampleLevel(HazeS, Uvw, 0).r);
+        const float Full = max(G.Voxel * lerp(1.0, 3.0, HazeW), T * G.Pixel * 0.8);
         if (bFirst) { T += Full * Jitter; bFirst = false; if (T >= TEnd) break; P = Eye + Rd * T; Uvw = P / G.Half * 0.5 + 0.5; }
         const float Dt = min(Full, TEnd - T);  // The last step stops at the solid surface, not behind it.
 
-        const float Fade = bHaze ? 0.0 : G.Detail * (1.0 - smoothstep(0.25, 1.0, T * G.Pixel * G.DetailScale * 10.0));
+        const float Fade = (1.0 - HazeW) * G.Detail * (1.0 - smoothstep(0.25, 1.0, T * G.Pixel * G.DetailScale * 10.0));
         float4 N = 0.5, N2 = 0.5;
         if (Fade > 0.01)
         {
@@ -75,7 +75,7 @@ float4 GasMarch(Texture3D Main, SamplerState MainS, Texture3D Light, SamplerStat
             const float K = lerp(1.0, 0.5 + 0.6 * Thread + 0.5 * N.w, min(Fade * 1.4, 1.0));
             const float Dust = GasUnlog(M.aaa, G.DustMax.xxx).x * G.Density * K;
             const float3 E = GasUnlog(M.rgb, G.EmitMax);
-            const float3 Glow = (G.Palette0 * E.r + G.Palette1 * E.g + G.Palette2 * E.b) * K * G.Exposure;
+            const float3 Glow = (G.PaletteFirst * E.r + G.PaletteSecond * E.g + G.PaletteThird * E.b) * K * G.Exposure;
             const float3 Lit = GasUnlog(Light.SampleLevel(LightS, Uvw, 0).rgb, G.LightMax.xxx) * Dust * GAS_DUST_RGB * G.Scatter;
             const float3 Ext = Dust * GAS_DUST_RGB, StepTr = exp(-Ext * Dt);
             // Exact for a step of constant gas: light made inside it, partly dimmed by its own dust.
