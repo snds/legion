@@ -130,7 +130,8 @@ float CloudField(Texture3D FieldT, SamplerState FieldS, Texture3D CellsT, Sample
     const float3 Raw = P;
     if (abs(P.y - C.Center) > 0.5 * C.Span.y || !CloudPlace(C, P)) return -1.0;
     P = CloudAdvect(CellsT, CellsS, C, P);
-    const float Lod = max(0.0, log2(max(PixelKm, 1e-4) * 160.0 / C.Span.x));
+    // Coarser levels average the edge away and lose most of the cover from orbit.
+    const float Lod = clamp(log2(max(PixelKm, 1e-4) * 160.0 / C.Span.x), 0.0, 1.0);
     float D = FieldT.SampleLevel(FieldS, CloudCoord(C, P), Lod).r - 0.5;
     if (C.Kind == 5 && C.Presence < 1.0)
     {

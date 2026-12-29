@@ -7,6 +7,7 @@
 //   own=<path>         an Unreal cloud material, e.g. /Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst
 //   s:<Name>=<value>   scalar parameter on the Unreal material; v:<Name>=r,g,b,a vector. Write spaces as ~
 //   none               sky, sun and ground only (the baseline for timing)
+//   wait               finish shaders the drawn scene has asked for since; run it a few frames after a change
 //   layer=<bottom>,<height> km   base=<km> cloud base for lab=   cell=<km>  presence=<0..1>  density=<x>
 //   t=<seconds> or live   oct=<0..2> extra scattering passes   nogate   ground (light from the ground)
 //   sun=<elevation deg>  sunyaw=<deg from +X>  lux=<sun intensity>
@@ -191,8 +192,7 @@ UMaterialInterface* MakeLabMaterial(const FString& File, const FOptions& O, FVec
     Out->ConstMultiScatteringContribution = 0.5f; Out->ConstMultiScatteringOcclusion = 0.25f; Out->ConstMultiScatteringEccentricity = 0.2f;
     Out->bGroundContribution = O.Has(TEXT("ground"));
     if (!O.Has(TEXT("nogate"))) Out->ConservativeDensity.Connect(0, Code(TEXT("CloudShapeGate")));
-    bool bRecompile = false;
-    Mat->SetMaterialUsage(bRecompile, MATUSAGE_VolumetricCloud);
+    Mat->SetMaterialUsage(MATUSAGE_VolumetricCloud);
     Mat->PreEditChange(nullptr); Mat->PostEditChange();
     return Mat;
 }
@@ -234,9 +234,12 @@ UDynamicMeshComponent* MakeGround(AActor* A)
     auto Put = [&](double ArcKm, double Turn) {
         const double T = ArcKm / RadiusKm;
         const FVector3d N(FMath::Sin(T) * FMath::Cos(Turn), FMath::Sin(T) * FMath::Sin(Turn), FMath::Cos(T));
-        // 2 * sin^2 keeps the small drop near the centre exact.
+        // 2 * sin^2 keeps the small drop near the centre exact. Flat triangles sag below the sphere, where the
+        // planet hides the sun, so each ring is lifted by that sag plus 5 m.
+        const double Q = FMath::Pow(ArcKm / 3000.0, 1.0 / 3.0), Along = 9000.0 * Q * Q / Rings, Around = 2.0 * UE_DOUBLE_PI * ArcKm / Sides;
+        const double Lift = 1.2 * (Along * Along + Around * Around) / (8.0 * RadiusKm) + 0.005;
         const FVector3d P(N.X * RadiusKm, N.Y * RadiusKm, -2.0 * FMath::Square(FMath::Sin(T * 0.5)) * RadiusKm);
-        Mesh.AppendVertex(P * KmToCm); Normals->AppendElement(FVector3f(N)); };
+        Mesh.AppendVertex((P + N * Lift) * KmToCm); Normals->AppendElement(FVector3f(N)); };
     Put(0.0, 0.0);
     for (int32 R = 1; R <= Rings; R++)
         for (int32 S = 0; S < Sides; S++) Put(3000.0 * FMath::Pow(double(R) / Rings, 3.0), 2.0 * UE_DOUBLE_PI * S / Sides);
@@ -262,6 +265,7 @@ void RunCloudCompare(const TArray<FString>& Args)
     if (!GEditor) return;
     const FOptions O{Args};
     if (O.Has(TEXT("clear"))) { Clear(); return; }
+    if (O.Has(TEXT("wait"))) { if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation(); return; }
     const FString Lab = O.Text(TEXT("lab")), Own = O.Text(TEXT("own"));
     if (Lab.IsEmpty() && Own.IsEmpty() && !O.Has(TEXT("none")))
     { UE_LOG(LogPlanetClouds, Error, TEXT("usage: PlanetCompiler.CloudCompare lab=<file.cloud> | own=<material> | none | clear [options]")); return; }

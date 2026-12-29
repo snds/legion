@@ -1,0 +1,541 @@
+{
+ "captured": "2026-12-28",
+ "machine": "MacBook Pro, Apple M3 Max, 36 GB, macOS 27.2.1",
+ "unreal": "5.8.4 (CL 58902052), Metal, editor viewport",
+ "ev": 0,
+ "oct": 2,
+ "imageSize": "1600x900",
+ "timingSize": "2880x1800",
+ "timingMethod": "CSV profiler with r.GPUCsvStatsEnabled 1. Column GPU/VolumetricCloud, in milliseconds. 90 warm-up frames, 320 recorded; rows without a GPUTime number dropped, then the first 20; empty cells count as 0; median of the rest. Temporal upscaling at 100% screen size, no frame cap, ray tracing off. The column is absent with no clouds, so it reads 0.",
+ "notes": [
+  "Both sides used view and shadow sample scale 1 and the same sky, sun, sea and cameras.",
+  "Epic's Volumetrics plugin was switched on for this test only. The project file in the repository does not turn it on.",
+  "storm-own needs two canvases filled first: RT_CloudMask_01 from T_CloudMask_01_Storm, slid by (0.126, -0.648) of its width so one separate tower stands at the origin, and RT_Profiles from Profiles_Multi. This was done in memory; no engine file was saved. The command alone does not reproduce it.",
+  "The first storm choice, 03_MultipleProfiles_ED_Storm, drew flat-topped slabs. The second choice, CF_ApproachingStorm, was used with ED_Storm's white colour.",
+  "The planned cameras all hit the lab clouds, so none was moved."
+ ],
+ "stormBesideLab": {
+  "withGate": {
+   "cloudPassMs": 7.801,
+   "otherCloudPassesMs": 0.732,
+   "gpuFrameMs": 31.751,
+   "frameMs": 32.39,
+   "framesUsed": 300
+  },
+  "withoutGate": {
+   "cloudPassMs": 6.452,
+   "otherCloudPassesMs": 0.702,
+   "gpuFrameMs": 28.885,
+   "frameMs": 29.193,
+   "framesUsed": 300
+  },
+  "repeatWithGate": {
+   "cloudPassMs": 7.806,
+   "otherCloudPassesMs": 0.69,
+   "gpuFrameMs": 30.489,
+   "frameMs": 30.897,
+   "framesUsed": 300
+  },
+  "at1600x900": {
+   "cloudPassMs": 3.909,
+   "otherCloudPassesMs": 0.623,
+   "gpuFrameMs": 12.071,
+   "frameMs": 12.663,
+   "framesUsed": 300
+  }
+ },
+ "views": [
+  {
+   "image": "storm-ground-lab.jpg",
+   "type": "storm",
+   "view": "ground",
+   "side": "lab",
+   "camera": "at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cumulonimbus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cumulonimbus.cloud at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 4.489,
+    "otherCloudPassesMs": 0.741,
+    "gpuFrameMs": 28.508,
+    "frameMs": 28.904,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.678
+   }
+  },
+  {
+   "image": "storm-ground-own.jpg",
+   "type": "storm",
+   "view": "ground",
+   "side": "own",
+   "camera": "at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm",
+   "command": "PlanetCompiler.CloudCompare own=/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm layer=0.8,11.4 v:Albedo=0.963,0.983,1,0 s:SkyTextureScaleKm=60 s:Detail=0.5 s:scale=3 s:Detail2=0.15 s:scale2=10 at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 5.209,
+    "otherCloudPassesMs": 3.453,
+    "gpuFrameMs": 31.19,
+    "frameMs": 31.722,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.678
+   }
+  },
+  {
+   "image": "storm-beside-lab.jpg",
+   "type": "storm",
+   "view": "beside",
+   "side": "lab",
+   "camera": "at=-14,0 alt=5 pitch=2 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cumulonimbus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cumulonimbus.cloud at=-14,0 alt=5 pitch=2 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 7.801,
+    "otherCloudPassesMs": 0.732,
+    "gpuFrameMs": 31.751,
+    "frameMs": 32.39,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.367
+   }
+  },
+  {
+   "image": "storm-beside-own.jpg",
+   "type": "storm",
+   "view": "beside",
+   "side": "own",
+   "camera": "at=-14,0 alt=5 pitch=2 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm",
+   "command": "PlanetCompiler.CloudCompare own=/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm layer=0.8,11.4 v:Albedo=0.963,0.983,1,0 s:SkyTextureScaleKm=60 s:Detail=0.5 s:scale=3 s:Detail2=0.15 s:scale2=10 at=-14,0 alt=5 pitch=2 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 4.94,
+    "otherCloudPassesMs": 3.497,
+    "gpuFrameMs": 30.914,
+    "frameMs": 31.457,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.367
+   }
+  },
+  {
+   "image": "storm-above-lab.jpg",
+   "type": "storm",
+   "view": "above",
+   "side": "lab",
+   "camera": "at=-30,0 alt=16 pitch=-22 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cumulonimbus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cumulonimbus.cloud at=-30,0 alt=16 pitch=-22 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 4.098,
+    "otherCloudPassesMs": 0.919,
+    "gpuFrameMs": 29.304,
+    "frameMs": 29.762,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.908
+   }
+  },
+  {
+   "image": "storm-above-own.jpg",
+   "type": "storm",
+   "view": "above",
+   "side": "own",
+   "camera": "at=-30,0 alt=16 pitch=-22 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm",
+   "command": "PlanetCompiler.CloudCompare own=/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm layer=0.8,11.4 v:Albedo=0.963,0.983,1,0 s:SkyTextureScaleKm=60 s:Detail=0.5 s:scale=3 s:Detail2=0.15 s:scale2=10 at=-30,0 alt=16 pitch=-22 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 6.096,
+    "otherCloudPassesMs": 3.51,
+    "gpuFrameMs": 32.779,
+    "frameMs": 33.252,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.908
+   }
+  },
+  {
+   "image": "storm-orbit-lab.jpg",
+   "type": "storm",
+   "view": "orbit",
+   "side": "lab",
+   "camera": "at=-600,0 alt=400 pitch=-35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cumulonimbus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cumulonimbus.cloud at=-600,0 alt=400 pitch=-35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 6.28,
+    "otherCloudPassesMs": 0.876,
+    "gpuFrameMs": 33.365,
+    "frameMs": 33.725,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 27.662
+   }
+  },
+  {
+   "image": "storm-orbit-own.jpg",
+   "type": "storm",
+   "view": "orbit",
+   "side": "own",
+   "camera": "at=-600,0 alt=400 pitch=-35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm",
+   "command": "PlanetCompiler.CloudCompare own=/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm layer=0.8,11.4 v:Albedo=0.963,0.983,1,0 s:SkyTextureScaleKm=60 s:Detail=0.5 s:scale=3 s:Detail2=0.15 s:scale2=10 at=-600,0 alt=400 pitch=-35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 11.471,
+    "otherCloudPassesMs": 3.785,
+    "gpuFrameMs": 41.88,
+    "frameMs": 43.073,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 27.662
+   }
+  },
+  {
+   "image": "storm-lowsun-lab.jpg",
+   "type": "storm",
+   "view": "lowsun",
+   "side": "lab",
+   "camera": "at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70",
+   "sun": "sun=6 sunyaw=60",
+   "material": "cumulonimbus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cumulonimbus.cloud at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70 sun=6 sunyaw=60 t=0 ev=0 oct=2 res=1600x900"
+  },
+  {
+   "image": "storm-lowsun-own.jpg",
+   "type": "storm",
+   "view": "lowsun",
+   "side": "own",
+   "camera": "at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70",
+   "sun": "sun=6 sunyaw=60",
+   "material": "/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm",
+   "command": "PlanetCompiler.CloudCompare own=/Volumetrics/Content/Sky/Materials/M_VolumetricCloud_03_MultipleProfiles_CF_ApproachingStorm layer=0.8,11.4 v:Albedo=0.963,0.983,1,0 s:SkyTextureScaleKm=60 s:Detail=0.5 s:scale=3 s:Detail2=0.15 s:scale2=10 at=-28,0 alt=0.1 pitch=10 yaw=0 fov=70 sun=6 sunyaw=60 t=0 ev=0 oct=2 res=1600x900"
+  },
+  {
+   "image": "deck-ground-lab.jpg",
+   "type": "deck",
+   "view": "ground",
+   "side": "lab",
+   "camera": "at=0,0 alt=0.1 pitch=18 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "stratocumulus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/stratocumulus.cloud at=0,0 alt=0.1 pitch=18 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 11.346,
+    "otherCloudPassesMs": 7.869,
+    "gpuFrameMs": 40.307,
+    "frameMs": 41.473,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 22.589
+   }
+  },
+  {
+   "image": "deck-ground-own.jpg",
+   "type": "deck",
+   "view": "ground",
+   "side": "own",
+   "camera": "at=0,0 alt=0.1 pitch=18 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=1.2,2.4 s:Layout_CloudGlobalScale=40 s:Cloud_GlobalDensity=0.04 s:Cloud_GlobalCoverage=0 at=0,0 alt=0.1 pitch=18 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 19.043,
+    "otherCloudPassesMs": 7.769,
+    "gpuFrameMs": 46.908,
+    "frameMs": 47.717,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 22.589
+   }
+  },
+  {
+   "image": "deck-inside-lab.jpg",
+   "type": "deck",
+   "view": "inside",
+   "side": "lab",
+   "camera": "at=0,0 alt=2.2 pitch=3 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "stratocumulus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/stratocumulus.cloud at=0,0 alt=2.2 pitch=3 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 9.803,
+    "otherCloudPassesMs": 8.139,
+    "gpuFrameMs": 40.059,
+    "frameMs": 40.52,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 22.779
+   }
+  },
+  {
+   "image": "deck-inside-own.jpg",
+   "type": "deck",
+   "view": "inside",
+   "side": "own",
+   "camera": "at=0,0 alt=2.2 pitch=3 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=1.2,2.4 s:Layout_CloudGlobalScale=40 s:Cloud_GlobalDensity=0.04 s:Cloud_GlobalCoverage=0 at=0,0 alt=2.2 pitch=3 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 14.071,
+    "otherCloudPassesMs": 7.861,
+    "gpuFrameMs": 42.995,
+    "frameMs": 43.329,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 22.779
+   }
+  },
+  {
+   "image": "deck-above-lab.jpg",
+   "type": "deck",
+   "view": "above",
+   "side": "lab",
+   "camera": "at=0,0 alt=7 pitch=-15 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "stratocumulus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/stratocumulus.cloud at=0,0 alt=7 pitch=-15 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 10.629,
+    "otherCloudPassesMs": 7.514,
+    "gpuFrameMs": 39.869,
+    "frameMs": 40.3,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.646
+   }
+  },
+  {
+   "image": "deck-above-own.jpg",
+   "type": "deck",
+   "view": "above",
+   "side": "own",
+   "camera": "at=0,0 alt=7 pitch=-15 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=1.2,2.4 s:Layout_CloudGlobalScale=40 s:Cloud_GlobalDensity=0.04 s:Cloud_GlobalCoverage=0 at=0,0 alt=7 pitch=-15 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 21.646,
+    "otherCloudPassesMs": 7.008,
+    "gpuFrameMs": 51.029,
+    "frameMs": 51.521,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.646
+   }
+  },
+  {
+   "image": "deck-orbit-lab.jpg",
+   "type": "deck",
+   "view": "orbit",
+   "side": "lab",
+   "camera": "at=-600,0 alt=400 pitch=-35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "stratocumulus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/stratocumulus.cloud at=-600,0 alt=400 pitch=-35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 24.962,
+    "otherCloudPassesMs": 7.493,
+    "gpuFrameMs": 57.445,
+    "frameMs": 58.052,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 28.164
+   }
+  },
+  {
+   "image": "deck-orbit-own.jpg",
+   "type": "deck",
+   "view": "orbit",
+   "side": "own",
+   "camera": "at=-600,0 alt=400 pitch=-35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=1.2,2.4 s:Layout_CloudGlobalScale=40 s:Cloud_GlobalDensity=0.04 s:Cloud_GlobalCoverage=0 at=-600,0 alt=400 pitch=-35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 40.458,
+    "otherCloudPassesMs": 7.795,
+    "gpuFrameMs": 73.869,
+    "frameMs": 74.222,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 28.164
+   }
+  },
+  {
+   "image": "deck-lowsun-lab.jpg",
+   "type": "deck",
+   "view": "lowsun",
+   "side": "lab",
+   "camera": "at=0,0 alt=7 pitch=-15 yaw=0 fov=70",
+   "sun": "sun=6 sunyaw=60",
+   "material": "stratocumulus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/stratocumulus.cloud at=0,0 alt=7 pitch=-15 yaw=0 fov=70 sun=6 sunyaw=60 t=0 ev=0 oct=2 res=1600x900"
+  },
+  {
+   "image": "deck-lowsun-own.jpg",
+   "type": "deck",
+   "view": "lowsun",
+   "side": "own",
+   "camera": "at=0,0 alt=7 pitch=-15 yaw=0 fov=70",
+   "sun": "sun=6 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=1.2,2.4 s:Layout_CloudGlobalScale=40 s:Cloud_GlobalDensity=0.04 s:Cloud_GlobalCoverage=0 at=0,0 alt=7 pitch=-15 yaw=0 fov=70 sun=6 sunyaw=60 t=0 ev=0 oct=2 res=1600x900"
+  },
+  {
+   "image": "ice-ground-lab.jpg",
+   "type": "ice",
+   "view": "ground",
+   "side": "lab",
+   "camera": "at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cirrus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cirrus.cloud at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 7.811,
+    "otherCloudPassesMs": 1.552,
+    "gpuFrameMs": 29.419,
+    "frameMs": 29.799,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 20.559
+   }
+  },
+  {
+   "image": "ice-ground-own.jpg",
+   "type": "ice",
+   "view": "ground",
+   "side": "own",
+   "camera": "at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=8,1.5 s:Cloud_GlobalDensity=0.0006 s:Cloud_GlobalCoverage=-0.1 s:Layout_CloudGlobalScale=40 v:Noise1_Coordinates=12,1.5,9,7 v:Noise2_Coordinates=120,15,75,-6 v:Noise_Strength=1.4,0.3,0.1,2.5 at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 11.022,
+    "otherCloudPassesMs": 6.673,
+    "gpuFrameMs": 36.572,
+    "frameMs": 36.917,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 20.559
+   }
+  },
+  {
+   "image": "ice-beside-lab.jpg",
+   "type": "ice",
+   "view": "beside",
+   "side": "lab",
+   "camera": "at=-16,0 alt=8 pitch=3 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cirrus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cirrus.cloud at=-16,0 alt=8 pitch=3 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 6.614,
+    "otherCloudPassesMs": 1.691,
+    "gpuFrameMs": 30.17,
+    "frameMs": 30.582,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 21.664
+   }
+  },
+  {
+   "image": "ice-beside-own.jpg",
+   "type": "ice",
+   "view": "beside",
+   "side": "own",
+   "camera": "at=-16,0 alt=8 pitch=3 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=8,1.5 s:Cloud_GlobalDensity=0.0006 s:Cloud_GlobalCoverage=-0.1 s:Layout_CloudGlobalScale=40 v:Noise1_Coordinates=12,1.5,9,7 v:Noise2_Coordinates=120,15,75,-6 v:Noise_Strength=1.4,0.3,0.1,2.5 at=-16,0 alt=8 pitch=3 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 16.427,
+    "otherCloudPassesMs": 6.9,
+    "gpuFrameMs": 42.896,
+    "frameMs": 43.193,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 21.664
+   }
+  },
+  {
+   "image": "ice-above-lab.jpg",
+   "type": "ice",
+   "view": "above",
+   "side": "lab",
+   "camera": "at=-20,0 alt=14 pitch=-18 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cirrus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cirrus.cloud at=-20,0 alt=14 pitch=-18 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 6.247,
+    "otherCloudPassesMs": 1.767,
+    "gpuFrameMs": 30.862,
+    "frameMs": 31.277,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.834
+   }
+  },
+  {
+   "image": "ice-above-own.jpg",
+   "type": "ice",
+   "view": "above",
+   "side": "own",
+   "camera": "at=-20,0 alt=14 pitch=-18 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=8,1.5 s:Cloud_GlobalDensity=0.0006 s:Cloud_GlobalCoverage=-0.1 s:Layout_CloudGlobalScale=40 v:Noise1_Coordinates=12,1.5,9,7 v:Noise2_Coordinates=120,15,75,-6 v:Noise_Strength=1.4,0.3,0.1,2.5 at=-20,0 alt=14 pitch=-18 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 22.283,
+    "otherCloudPassesMs": 6.944,
+    "gpuFrameMs": 49.254,
+    "frameMs": 49.756,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 24.834
+   }
+  },
+  {
+   "image": "ice-orbit-lab.jpg",
+   "type": "ice",
+   "view": "orbit",
+   "side": "lab",
+   "camera": "at=-600,0 alt=400 pitch=-35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "cirrus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cirrus.cloud at=-600,0 alt=400 pitch=-35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 12.236,
+    "otherCloudPassesMs": 2.628,
+    "gpuFrameMs": 41.736,
+    "frameMs": 42.289,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 26.136
+   }
+  },
+  {
+   "image": "ice-orbit-own.jpg",
+   "type": "ice",
+   "view": "orbit",
+   "side": "own",
+   "camera": "at=-600,0 alt=400 pitch=-35 yaw=0 fov=70",
+   "sun": "sun=30 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=8,1.5 s:Cloud_GlobalDensity=0.0006 s:Cloud_GlobalCoverage=-0.1 s:Layout_CloudGlobalScale=40 v:Noise1_Coordinates=12,1.5,9,7 v:Noise2_Coordinates=120,15,75,-6 v:Noise_Strength=1.4,0.3,0.1,2.5 at=-600,0 alt=400 pitch=-35 yaw=0 fov=70 sun=30 sunyaw=60 t=0 ev=0 oct=2 res=1600x900",
+   "timing": {
+    "cloudPassMs": 25.517,
+    "otherCloudPassesMs": 7.803,
+    "gpuFrameMs": 57.487,
+    "frameMs": 58.129,
+    "framesUsed": 300,
+    "noCloudsGpuFrameMs": 26.136
+   }
+  },
+  {
+   "image": "ice-lowsun-lab.jpg",
+   "type": "ice",
+   "view": "lowsun",
+   "side": "lab",
+   "camera": "at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70",
+   "sun": "sun=6 sunyaw=60",
+   "material": "cirrus.cloud",
+   "command": "PlanetCompiler.CloudCompare lab=<bake>/cirrus.cloud at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70 sun=6 sunyaw=60 t=0 ev=0 oct=2 res=1600x900"
+  },
+  {
+   "image": "ice-lowsun-own.jpg",
+   "type": "ice",
+   "view": "lowsun",
+   "side": "own",
+   "camera": "at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70",
+   "sun": "sun=6 sunyaw=60",
+   "material": "/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst",
+   "command": "PlanetCompiler.CloudCompare own=/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst layer=8,1.5 s:Cloud_GlobalDensity=0.0006 s:Cloud_GlobalCoverage=-0.1 s:Layout_CloudGlobalScale=40 v:Noise1_Coordinates=12,1.5,9,7 v:Noise2_Coordinates=120,15,75,-6 v:Noise_Strength=1.4,0.3,0.1,2.5 at=-12,0 alt=0.1 pitch=35 yaw=0 fov=70 sun=6 sunyaw=60 t=0 ev=0 oct=2 res=1600x900"
+  }
+ ]
+}
