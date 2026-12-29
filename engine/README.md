@@ -84,11 +84,11 @@ The discovery probe initializes a real session and calls `list_toolsets`. The co
 ## Selected tools
 
 - Unreal Engine 5.8.2, installed through Epic Games Launcher.
-- Xcode 26.1.1 (build 17B100) or 27.2, with the Metal Toolchain component (`xcodebuild -downloadComponent MetalToolchain`).
+- Xcode 26.1.1 (build 17B100), 27.2, or 27.3, with the Metal Toolchain component (`xcodebuild -downloadComponent MetalToolchain`).
 - Apple Metal Toolchain component.
 - CMake and Ninja for the portable C++20 core.
 
-Default engine location is `/Users/Shared/Epic Games/UE_5.8`. Default Xcode location is `/Applications/Xcode_26.1.1.app`. Override them with `PLANET_UE_ROOT` and `PLANET_XCODE_APP` (or `PLANET_DEVELOPER_DIR`). Select compatible versions intentionally; the doctor accepts UE 5.8 with the verified Xcode 26.1.1 or 27.2.
+Default engine location is `/Users/Shared/Epic Games/UE_5.8`. Default Xcode location is `/Applications/Xcode_26.1.1.app`. Override them with `PLANET_UE_ROOT` and `PLANET_XCODE_APP` (or `PLANET_DEVELOPER_DIR`). Select compatible versions intentionally; the doctor accepts UE 5.8 with the verified Xcode 26.1.1, 27.2, or 27.3.
 
 ## Executed verification
 

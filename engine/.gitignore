@@ -16,3 +16,7 @@ unreal/**/*.xcodeproj/
 evidence/**
 !evidence/**/
 !evidence/**/*.md
+
+# Built by the volume importer when missing, and imported from bakes that are not in git either.
+unreal/PlanetCompilerHost/Plugins/LegionVolumes/Content/
+unreal/PlanetCompilerHost/Content/LegionVolumes/

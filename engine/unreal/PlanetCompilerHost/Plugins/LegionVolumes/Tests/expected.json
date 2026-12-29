@@ -1,0 +1,60 @@
+{
+ "gas-small.gvol": {
+  "renderer": "baked-gas",
+  "grids": [
+   {
+    "name": "main",
+    "size": [
+     32,
+     32,
+     32
+    ],
+    "wrap": "clamp",
+    "roles": [
+     "emission",
+     "emission",
+     "emission",
+     "extinction"
+    ],
+    "hash": 2053382986
+   },
+   {
+    "name": "light",
+    "size": [
+     12,
+     12,
+     12
+    ],
+    "wrap": "clamp",
+    "roles": [
+     "starlight",
+     "starlight",
+     "starlight"
+    ],
+    "hash": 779421220
+   }
+  ],
+  "thinDust": 50,
+  "skipHash": 145879689,
+  "hazeHash": 389765344
+ },
+ "unknown-kind.gvol": {
+  "renderer": "no-such-renderer",
+  "grids": [
+   {
+    "name": "shape",
+    "size": [
+     6,
+     5,
+     4
+    ],
+    "wrap": "mirror",
+    "roles": [
+     "edge-distance",
+     "density"
+    ],
+    "hash": 508796789
+   }
+  ]
+ }
+}
