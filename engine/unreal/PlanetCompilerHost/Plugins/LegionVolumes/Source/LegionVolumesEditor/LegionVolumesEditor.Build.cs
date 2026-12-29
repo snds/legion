@@ -8,6 +8,6 @@ public class LegionVolumesEditor : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         CppStandard = CppStandardVersion.Cpp20;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "Json", "LegionVolumes", "UnrealEd" });
-        PrivateDependencyModuleNames.AddRange(new[] { "AssetRegistry", "Projects", "RHI", "Slate", "SlateCore" });
+        PrivateDependencyModuleNames.AddRange(new[] { "AssetRegistry", "Projects", "RenderCore", "RHI", "Slate", "SlateCore" });
     }
 }

@@ -18,6 +18,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "RenderingThread.h"
 #include "ShaderCompiler.h"
 #include "Slate/SceneViewport.h"
 #include "UObject/Package.h"
@@ -137,7 +138,11 @@ void RunPreview(const TArray<FString>& Args)
         Client->SetViewRotation((TargetW - EyeW).Rotation());
         Client->Invalidate();
     }
-    // Until its shaders are ready the gas draws nothing and the solids draw black.
+    // Until its shaders are ready the gas draws nothing and the solids draw black. Unreal only asks for
+    // them when something is first drawn, so draw once and then wait.
+    for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
+        if (Client && Client->IsPerspective() && Client->Viewport) Client->Viewport->Draw(false);
+    FlushRenderingCommands();
     if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
     if (!bWasDirty) World->GetOutermost()->SetDirtyFlag(false);
     UE_LOG(LogLegionVolumePreview, Display, TEXT("Preview: %s, renderer %s, look %s"), *Volume->DisplayName, *Volume->Renderer.ToString(), Volume->Material ? TEXT("ready") : TEXT("none"));

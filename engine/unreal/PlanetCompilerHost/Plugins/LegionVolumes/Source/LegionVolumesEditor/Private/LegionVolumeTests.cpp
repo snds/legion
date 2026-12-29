@@ -3,10 +3,16 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BakedGasLook.h"
+#include "Components/StaticMeshComponent.h"
+#include "Editor.h"
+#include "EditorReimportHandler.h"
 #include "Engine/VolumeTexture.h"
+#include "Engine/World.h"
 #include "GvolReader.h"
 #include "Interfaces/IPluginManager.h"
-#include "Materials/MaterialInterface.h"
+#include "LegionVolumeActor.h"
+#include "LegionVolumeFactory.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -111,6 +117,33 @@ bool FLegionVolumesFillTest::RunTest(const FString&)
     TestNotNull(TEXT("and its texture"), Other->Grids[0].Texture.Get());
     TestNull(TEXT("but no material"), Other->Material.Get());
     TestEqual(TEXT("mirrored"), int32(Other->Grids[0].Texture->AddressMode), int32(TA_Mirror));
+    return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLegionVolumesReimportTest, "LegionVolumes.Reimport", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FLegionVolumesReimportTest::RunTest(const FString&)
+{
+    // The same call as right-click, Reimport. An actor already in a level must keep drawing.
+    UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+    if (!TestNotNull(TEXT("a level is open"), World)) return false;
+    ULegionVolumeFactory* Factory = NewObject<ULegionVolumeFactory>();
+    bool bCancelled = false;
+    ULegionVolumeAsset* Asset = Cast<ULegionVolumeAsset>(Factory->FactoryCreateFile(ULegionVolumeAsset::StaticClass(), GetTransientPackage(), NAME_None, RF_Public | RF_Standalone, TestFile(TEXT("gas-small.gvol")), nullptr, GWarn, bCancelled));
+    if (!TestNotNull(TEXT("imports"), Asset)) return false;
+    FActorSpawnParameters Params;
+    Params.ObjectFlags = RF_Transient;
+    ALegionVolumeActor* Actor = World->SpawnActor<ALegionVolumeActor>(Params);
+    Actor->Volume = Asset;
+    Actor->Refresh();
+    UMaterialInterface* Material = Asset->Material; UVolumeTexture* Texture = Asset->Grids[0].Texture;
+    TestTrue(TEXT("the editor offers reimport"), FReimportManager::Instance()->CanReimport(Asset));
+    TestTrue(TEXT("reimports"), FReimportManager::Instance()->Reimport(Asset, false, false));
+    TestTrue(TEXT("textures and material are reused"), Asset->Grids[0].Texture == Texture && Asset->Material == Material);
+    const UStaticMeshComponent* Box = Actor->FindComponentByClass<UStaticMeshComponent>();
+    const UMaterialInstanceDynamic* Drawn = Box ? Cast<UMaterialInstanceDynamic>(Box->GetMaterial(0)) : nullptr;
+    TestTrue(TEXT("the placed actor still uses them"), Drawn && Drawn->Parent == Material && Box->IsVisible());
+    World->EditorDestroyActor(Actor, false);
+    Asset->ClearFlags(RF_Public | RF_Standalone);
     return true;
 }
 
