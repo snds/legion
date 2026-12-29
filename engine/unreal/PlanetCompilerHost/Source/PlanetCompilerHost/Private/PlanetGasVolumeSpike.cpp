@@ -5,7 +5,13 @@
 // Unreal on this Mac, and what does that gain? It is not the final importer: nothing is saved as
 // an asset, and the file format is still open. Run again to replace.
 // Options: noship, nogas (solid shapes only, for timing), palette=<name>, steps=<n>,
-// yaw=<radians>, pitch=<radians>, dist=<volume units>, size=<cm per volume unit>.
+// yaw=<radians>, pitch=<radians>, dist=<volume units>, size=<cm per volume unit>,
+// res=<width>x<height> (exact viewport size in pixels, for captures and timing),
+// ev=<EV100> (fixed exposure, no eye adaptation, no editor overlays),
+// hv (draw with Unreal's own Heterogeneous Volume renderer and real lights at the bake's stars
+// instead of our ray march and baked light), stars=<candela>, lamp=<candela> (a ship's lamp in the gas).
+#include "Components/HeterogeneousVolumeComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -32,6 +38,8 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ShaderCompiler.h"
+#include "Slate/SceneViewport.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -246,7 +254,7 @@ UMaterial* MakeGasMaterial(UVolumeTexture* Main, UVolumeTexture* Light, UVolumeT
         "float3 P = float3(PixelLocal.y, PixelLocal.z, -PixelLocal.x) / 50.0 * G.Half;\n"
         "float3 E = float3(EyeLocal.y, EyeLocal.z, -EyeLocal.x) / 50.0 * G.Half;\n"
         "float Len = length(P - E);\n"
-        "G.Pixel = 2.0 * View.ScreenToView[1][1] * View.ViewSizeAndInvSize.w;\n"
+        "G.Pixel = 2.0 * View.ClipToView[1][1] * View.ViewSizeAndInvSize.w;\n"
         "float Noise01 = frac(InterleavedGradientNoise(Parameters.SvPosition.xy, 0) + (View.StateFrameIndex %% 64) * 0.61803399);\n"
         // Both depths are along the view axis, so their ratio scales the length of this ray.
         "return GasMarch(MainT, MainTSampler, LightT, LightTSampler, SkipT, SkipTSampler, NoiseT, NoiseTSampler,\n"
@@ -256,6 +264,39 @@ UMaterial* MakeGasMaterial(UVolumeTexture* Main, UVolumeTexture* Light, UVolumeT
         M->R = M->G = M->B = !bAlpha; M->A = bAlpha; M->Input.Connect(0, March); return M; };
     Mat->GetEditorOnlyData()->EmissiveColor.Connect(0, Mask(false));
     Mat->GetEditorOnlyData()->Opacity.Connect(0, Mask(true));
+    Mat->PreEditChange(nullptr);
+    Mat->PostEditChange();
+    Kept.Emplace(Mat);
+    return Mat;
+}
+
+// The same textures as a volume-domain material for Unreal's Heterogeneous Volume component. Unreal
+// marches it and lights it, so there is no baked light, skip map or fine detail here.
+UMaterial* MakeHvMaterial(UVolumeTexture* Main, const FString& Settings, double Size)
+{
+    UMaterial* Mat = NewObject<UMaterial>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UMaterial::StaticClass(), TEXT("PlanetSpikeHv")), RF_Transient);
+    Mat->MaterialDomain = MD_Volume;
+    Mat->BlendMode = BLEND_Additive;
+    auto Add = [&](auto* E) { Mat->GetExpressionCollection().AddExpression(E); return E; };
+    auto* Where = Add(NewObject<UMaterialExpressionWorldPosition>(Mat));
+    auto* Tex = Add(NewObject<UMaterialExpressionTextureObject>(Mat));
+    Tex->Texture = Main; Tex->SamplerType = SAMPLERTYPE_LinearColor;
+    auto Code = [&](const TCHAR* Result) {
+        auto* C = Add(NewObject<UMaterialExpressionCustom>(Mat));
+        C->OutputType = CMOT_Float3; C->IncludeFilePaths.Add(TEXT("/PlanetCore/GasMarch.ush")); C->Inputs.Reset();
+        FCustomInput& A = C->Inputs.AddDefaulted_GetRef(); A.InputName = TEXT("MainT"); A.Input.Connect(0, Tex);
+        FCustomInput& B = C->Inputs.AddDefaulted_GetRef(); B.InputName = TEXT("W"); B.Input.Connect(0, Where);
+        // The spike's actor sits at the world origin. Unreal wants light and dust per centimetre.
+        C->Code = FString::Printf(TEXT("FGasSettings G;\n%sconst float Size = %.8g;\nfloat3 P = float3(W.y, W.z, -W.x) / Size;\n"
+            "float4 M = MainT.SampleLevel(MainTSampler, P / G.Half * 0.5 + 0.5, 0);\n%s"), *Settings, Size, Result);
+        return C; };
+    Mat->GetEditorOnlyData()->SubsurfaceColor.Connect(0, Code(TEXT("return GasUnlog(M.aaa, G.DustMax.xxx).x * G.Density * GAS_DUST_RGB / Size;")));
+    Mat->GetEditorOnlyData()->EmissiveColor.Connect(0, Code(TEXT("float3 E = GasUnlog(M.rgb, G.EmitMax); return (G.Palette0 * E.r + G.Palette1 * E.g + G.Palette2 * E.b) * G.Exposure / Size;")));
+    auto* Albedo = Add(NewObject<UMaterialExpressionConstant3Vector>(Mat));
+    Albedo->Constant = FLinearColor(0.8f, 0.8f, 0.8f);
+    Mat->GetEditorOnlyData()->BaseColor.Connect(0, Albedo);
+    bool bRecompile = false;
+    Mat->SetMaterialUsage(bRecompile, MATUSAGE_HeterogeneousVolumes);
     Mat->PreEditChange(nullptr);
     Mat->PostEditChange();
     Kept.Emplace(Mat);
@@ -333,18 +374,39 @@ void RunGasSpike(const TArray<FString>& Args)
     AActor* A = World->SpawnActor<AActor>(Params);
     A->SetActorLabel(TEXT("PlanetGasVolumeSpike"));
     USceneComponent* Root = NewObject<USceneComponent>(A); A->SetRootComponent(Root); Root->RegisterComponent();
-    auto Part = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, FVector At, FVector Scale) {
+    auto Part = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, FVector At, FVector Scale, FRotator Turn = FRotator::ZeroRotator) {
         UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(A);
         C->SetStaticMesh(Mesh); C->SetMaterial(0, Mat); C->SetCastShadow(false); C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        C->SetupAttachment(Root); C->SetRelativeLocation(At); C->SetRelativeScale3D(Scale); C->RegisterComponent(); A->AddInstanceComponent(C); };
-    if (!Has(TEXT("nogas"))) Part(Cube, MakeGasMaterial(Main, Light, Skip, Noise, Settings), FVector::ZeroVector, FVector(Half.Z, Half.X, Half.Y) * Size / 50.0);
+        C->SetupAttachment(Root); C->SetRelativeLocationAndRotation(At, Turn); C->SetRelativeScale3D(Scale); C->RegisterComponent(); A->AddInstanceComponent(C); };
+    auto Lamp = [&](FVector3f At, FLinearColor Tint, double Candela, double Radius) {
+        UPointLightComponent* L = NewObject<UPointLightComponent>(A);
+        L->SetMobility(EComponentMobility::Movable); L->IntensityUnits = ELightUnits::Candelas; L->Intensity = Candela; L->SetLightColor(Tint);
+        L->bCastVolumetricShadow = true;  // Off by default; without it the gas does not shade itself.
+        L->AttenuationRadius = Radius * Size; L->SetupAttachment(Root); L->SetRelativeLocation(ToUnreal(At) * Size); L->RegisterComponent(); A->AddInstanceComponent(L); };
+    if (Has(TEXT("hv")))
+    {
+        UHeterogeneousVolumeComponent* C = NewObject<UHeterogeneousVolumeComponent>(A);
+        const FIntVector Cells(V.Grid.Z, V.Grid.X, V.Grid.Y);
+        C->VolumeResolution = Cells; C->bPivotAtCentroid = true; C->SetCastShadow(true);
+        C->SetMaterial(0, MakeHvMaterial(Main, Settings, Size));
+        C->SetupAttachment(Root);
+        C->SetRelativeScale3D(FVector(Half.Z / Cells.X, Half.X / Cells.Y, Half.Y / Cells.Z) * 2.0 * Size);
+        C->RegisterComponent(); A->AddInstanceComponent(C);
+        for (const TSharedPtr<FJsonValue>& Star : H->GetArrayField(TEXT("lights")))
+        {
+            const FVector3f Tint = Vec3(Star->AsObject(), TEXT("color"));
+            Lamp(Vec3(Star->AsObject(), TEXT("pos")), FLinearColor(Tint.X, Tint.Y, Tint.Z), Num(TEXT("stars"), 4000.0), 6.0);
+        }
+        if (Num(TEXT("lamp"), 0.0) > 0.0) Lamp(FVector3f(-0.32f, -0.15f, 0.42f), FLinearColor(1.0f, 0.45f, 0.15f), Num(TEXT("lamp"), 0.0), 2.0);
+    }
+    else if (!Has(TEXT("nogas"))) Part(Cube, MakeGasMaterial(Main, Light, Skip, Noise, Settings), FVector::ZeroVector, FVector(Half.Z, Half.X, Half.Y) * Size / 50.0);
     if (!Has(TEXT("noship")))
     {
-        // A long hull crossing the middle pillar, so gas must cover one part and not another, and
-        // small lights at three depths: in front of the gas, inside it, and behind it.
-        Part(Cube, MakeSolid(FLinearColor(0.35f, 0.38f, 0.42f)), ToUnreal(FVector3f(0.0f, 0.0f, 0.0f)) * Size, FVector(1.1, 0.05, 0.05) * Size / 100.0);
-        UMaterial* Lamp = MakeSolid(FLinearColor(6.0f, 5.0f, 3.5f));
-        for (float Z : {Half.Z * 1.2f, 0.0f, -Half.Z * 1.2f}) Part(Sphere, Lamp, ToUnreal(FVector3f(0.25f, 0.1f, Z)) * Size, FVector(0.03 * Size / 100.0));
+        // A long hull crossing the pillars from front left to back right, so gas must cover one
+        // part and not another, and small lights at three depths: in front of the gas, inside it, and behind it.
+        Part(Cube, MakeSolid(FLinearColor(0.35f, 0.38f, 0.42f)), ToUnreal(FVector3f(0.0f, 0.0f, 0.0f)) * Size, FVector(1.1, 0.05, 0.05) * Size / 100.0, FRotator(0.0, 50.0, 0.0));
+        UMaterial* Bulb = MakeSolid(FLinearColor(6.0f, 5.0f, 3.5f));
+        for (float Z : {Half.Z * 1.2f, 0.0f, -Half.Z * 1.2f}) Part(Sphere, Bulb, ToUnreal(FVector3f(0.25f, 0.1f, Z)) * Size, FVector(0.03 * Size / 100.0));
     }
     const double Yaw = Num(TEXT("yaw"), View->GetNumberField(TEXT("yaw"))), Pitch = Num(TEXT("pitch"), View->GetNumberField(TEXT("pitch"))), Dist = Num(TEXT("dist"), View->GetNumberField(TEXT("dist")));
     const TArray<TSharedPtr<FJsonValue>>* TargetArray = nullptr;
@@ -355,6 +417,16 @@ void RunGasSpike(const TArray<FString>& Args)
     for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
         if (Client && Client->IsPerspective() && Client->Viewport)
         {
+            FString Wide, High;
+            if (Opt(TEXT("res"), TEXT("")).Split(TEXT("x"), &Wide, &High))
+                static_cast<FSceneViewport*>(Client->Viewport)->SetFixedViewportSize(FCString::Atoi(*Wide), FCString::Atoi(*High));
+            if (!Opt(TEXT("ev"), TEXT("")).IsEmpty())
+            {
+                Client->ExposureSettings.bFixed = true;
+                Client->ExposureSettings.FixedEV100 = Num(TEXT("ev"), 0.0);
+                Client->SetGameView(true);
+                Client->SetRealtime(true);
+            }
             const FIntPoint S = Client->Viewport->GetSizeXY();
             const double Aspect = S.Y > 0 ? double(S.X) / S.Y : 1.6;
             Client->ViewFOV = Client->FOVAngle = FMath::RadiansToDegrees(2.0 * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(View->GetNumberField(TEXT("fov"))) / 2.0) * Aspect));
@@ -363,6 +435,8 @@ void RunGasSpike(const TArray<FString>& Args)
             Client->Invalidate();
         }
     Owned = A;
+    // Until its shaders are ready the gas draws nothing and the solids draw black.
+    if (GShaderCompilingManager) GShaderCompilingManager->FinishAllCompilation();
     if (!bWasDirty) World->GetOutermost()->SetDirtyFlag(false);
     const FString Json = FString::Printf(TEXT("{\"object\":\"%s\",\"grid\":[%d,%d,%d],\"light_grid\":[%d,%d,%d],\"skip_grid\":[%d,%d,%d],\"load_ms\":%.0f,\"total_ms\":%.0f,\"palette\":\"%s\",\"eye_cm\":[%.1f,%.1f,%.1f],\"rhi\":\"%s\"}"),
         *H->GetStringField(TEXT("id")), V.Grid.X, V.Grid.Y, V.Grid.Z, V.LightGrid.X, V.LightGrid.Y, V.LightGrid.Z, SkipDims.X, SkipDims.Y, SkipDims.Z,
