@@ -11,7 +11,11 @@ Imports baked volumes into Unreal and draws them. The files come from `labs/volu
 `LegionVolumes.Preview <asset path> ship` in the console shows an asset without saving anything, with a
 stand-in ship crossing it. All options are listed at the top of `LegionVolumePreview.cpp`.
 
-The first import builds one shared material, and that takes a while. Later imports reuse it.
+The first import makes one shared material. Its shader compiles the first time a volume is drawn, which took
+about 4 seconds on an M3 Max. Later imports reuse it.
+
+**Speed:** `r.SeparateTranslucencyScreenPercentage 50` draws only the gas at half size and cuts its cost by about
+half to three quarters. Numbers and pictures are in `labs/volume-lab/README.md`.
 
 ## Add something new
 The importer has two slots. They meet at one plain description of a volume: named grids, whose channels

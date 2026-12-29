@@ -82,8 +82,8 @@ Only this one fast machine was measured. Stills of every object are in `docs/`.
 - **Simplified light.** Ultraviolet light travels in straight lines, and bounced light is an estimate.
 - **Generated detail.** Only the Pillars' overall shape and depth order come from data. Their feet are extended
   downward and buried in a generated cloud bank, because the model's are closed and rounded.
-- **Solid objects.** The gas does not yet test against scene depth, so a ship or planet inside a cloud would
-  draw in front of or behind all of it.
+- **Solid objects.** In the web viewer the gas does not test against scene depth, so a ship inside a cloud would
+  draw in front of or behind all of it. In Unreal it does, and ships can be half hidden.
 
 ## Sources
 
@@ -94,37 +94,43 @@ Only this one fast machine was measured. Stills of every object are in `docs/`.
 - The idea of a baked volume with live filaments and per-star dimming came from studying Denys Bondartsov's
   nebula pages. No code or data from them is used here.
 
-## Unreal test (2026-12-29)
+## In Unreal (2026-12-29)
 
-The same `.gvol` files draw in Legion's Unreal 5.8 project on an M3 Max. These numbers
-come from a first test, a console command that has since become the importer in
-`engine/unreal/PlanetCompilerHost/Plugins/LegionVolumes`.
+The importer is `engine/unreal/PlanetCompilerHost/Plugins/LegionVolumes`. All five objects import in under a
+second each, save, survive an editor restart, and draw.
 
-![Unreal left, web viewer right](docs/unreal/1-pillars-unreal-left-web-right.jpg)
-![A stand-in ship crossing the gas](docs/unreal/2-ship-and-lamps.jpg)
+![Unreal left, web viewer right](docs/unreal/importer/pillars-vs-web.jpg)
+![The other four objects in Unreal](docs/unreal/importer/objects.jpg)
+![A stand-in ship crossing the gas](docs/unreal/importer/pillars-ship.jpg)
 
-Gas time is Unreal's translucency pass, 2880 x 1800, median of 302 frames, in the editor. The whole
-frame was 24.0 ms with no gas, so whole-frame numbers here say little about a finished game.
+Gas time is Unreal's translucency pass: M3 Max, 2880 x 1800, in the editor, ray tracing on, median of about 300
+frames. Repeat runs differ by 2 to 3 ms. Half size is `r.SeparateTranslucencyScreenPercentage 50`, which
+shrinks only the gas.
 
-| View | Gas, full resolution |
-|---|---|
-| Pillars | 28.5 ms (11.5 ms at 50% screen percentage) |
-| Planet-forming disk | 27.2 ms |
-| Supernova remnant | 58.7 ms |
-| Camera inside the Pillars | 60.4 ms |
+| View | Gas, full size | Gas, half size | Whole frame, half size |
+|---|---|---|---|
+| Pillars | 28.4 ms | 10.5 to 12.8 ms | 32 to 36 ms |
+| Pillars with ship | 30.2 ms | 10.5 ms | 31.8 ms |
+| Inside the Pillars | 60.9 ms | 14.7 ms | 37.1 ms |
+| Planetary nebula | 35.5 ms | 18.0 ms | 41.1 ms |
+| Supernova remnant | 59.1 ms | 15.5 ms | 37.7 ms |
+| Reflection nebula | 53.6 ms | 22.5 ms | 45.3 ms |
+| Planet-forming disk | 29.4 ms | 11.4 ms | 33.2 ms |
 
-The web viewer's 7.4 ms draws the gas at half width and half height while moving, so compare it with 11.5, not 28.5.
+Half size loses fine detail and leaves a broken dark line, about one pixel high, on parts of a ship's edge:
 
-**Unreal's own Heterogeneous Volumes** can draw the same textures, and Unreal lights then light
-the gas. It took 12.8 ms, or 17.8 ms with the gas shading itself, against 29.9 ms for our march in the same
-setup. It leaves out our fine detail and looks much softer. With the project's ray tracing on, the editor
-froze for about 20 minutes and was stopped; these runs had ray tracing off.
-
-**OpenVDB import** is compiled only for Windows and Linux in 5.8 (`SparseVolumeTexture.Build.cs`).
+![Ship's edge, full size and half size](docs/unreal/importer/ship-edge-100-vs-50.jpg)
 
 Known faults:
+- Inside the gas, fine stripes show in places (`docs/unreal/importer/inside.jpg`). The web viewer has them too.
 - Dust dims what is behind it but does not redden it, because Unreal's blend takes one opacity value.
-- Not tested: a moving camera, slower machines, a packaged build.
+- The moving camera was checked in 30 stills, not in a live recording.
+- Not tested: slower machines, a packaged build.
 
-Fixed since then: `docs/unreal/3-inside-the-gas.jpg` shows a faint straight line across the gas. Blocks of thin
-haze skip the fine detail, and the switch was abrupt, so block edges showed. The switch is now gradual.
+**Unreal's own Heterogeneous Volumes** can draw the same textures, and Unreal lights then light the gas. In an
+earlier test with ray tracing off it took 12.8 ms, or 17.8 ms with the gas shading itself, against 29.9 ms for our
+march at full size. It leaves out our fine detail and looks much softer
+(`docs/unreal/6-heterogeneous-volume-dim-stars-and-lamp.jpg`). With ray tracing on, the editor froze
+for about 20 minutes and was stopped.
+
+**OpenVDB import** is compiled only for Windows and Linux in 5.8 (`SparseVolumeTexture.Build.cs`).
