@@ -1,0 +1,89 @@
+// Ray march of one baked gas volume (.gvol, from labs/volume-lab). HLSL twin of
+// labs/volume-lab/src/runtime/gas-shader.ts: keep the two in step.
+// All positions are in volume units, in the bake's own axes (right-handed, Y up).
+#pragma once
+
+static const float3 GAS_DUST_RGB = float3(0.76, 1.0, 1.32);  // Dust removes blue first; same numbers as the baker.
+static const float GAS_LOG_K = 5.545177;                       // ln(1 + 255)
+
+float3 GasUnlog(float3 B, float3 Max) { return Max * (exp(B * GAS_LOG_K) - 1.0) / 255.0; }
+
+struct FGasSettings
+{
+    float3 Half;        // Half-size of the box.
+    float3 EmitMax;
+    float DustMax;
+    float LightMax;
+    float Voxel;
+    float SkipCell;
+    float3 Palette0, Palette1, Palette2;  // One colour per emitter.
+    float Exposure;
+    float Density;
+    float Scatter;
+    float Detail;
+    float DetailScale;
+    float Pixel;        // Width of one pixel at distance 1.
+    int MaxSteps;
+};
+
+// Returns light added (rgb) and how much of the background is hidden (a): premultiplied.
+// TScene is the distance to the first solid surface, so a ship can stand inside the gas.
+float4 GasMarch(Texture3D Main, SamplerState MainS, Texture3D Light, SamplerState LightS, Texture3D Skip, SamplerState SkipS,
+    Texture3D Noise, SamplerState NoiseS, FGasSettings G, float3 Eye, float3 Rd, float TScene, float Jitter)
+{
+    Rd += float3(Rd.x == 0.0, Rd.y == 0.0, Rd.z == 0.0) * 1e-6;
+    const float3 Inv = 1.0 / Rd, A = (-G.Half - Eye) * Inv, B = (G.Half - Eye) * Inv;
+    const float3 Lo = min(A, B), Hi = max(A, B);
+    float T = max(max(Lo.x, max(Lo.y, Lo.z)), 0.0);
+    const float TEnd = min(min(Hi.x, min(Hi.y, Hi.z)), TScene);
+
+    float3 L = 0.0, Tr = 1.0;
+    bool bFirst = true;
+    [loop] for (int I = 0; I < G.MaxSteps && T < TEnd; I++)
+    {
+        float3 P = Eye + Rd * T, Uvw = P / G.Half * 0.5 + 0.5;
+        const float2 Map = Skip.SampleLevel(SkipS, Uvw, 0).rg;
+        const float Jump = Map.r * 255.0;
+        // One block less than measured: the ray may already be at the near edge of its own block.
+        if (Jump > 0.5) { T += max((Jump - 1.0) * G.SkipCell, G.Voxel * 2.0); bFirst = true; continue; }
+
+        const bool bHaze = Map.g > 0.5;
+        const float Full = max(G.Voxel * (bHaze ? 3.0 : 0.9), T * G.Pixel * 0.8);
+        if (bFirst) { T += Full * Jitter; bFirst = false; if (T >= TEnd) break; P = Eye + Rd * T; Uvw = P / G.Half * 0.5 + 0.5; }
+        const float Dt = min(Full, TEnd - T);  // The last step stops at the solid surface, not behind it.
+
+        const float Fade = bHaze ? 0.0 : G.Detail * (1.0 - smoothstep(0.25, 1.0, T * G.Pixel * G.DetailScale * 10.0));
+        float4 N = 0.5, N2 = 0.5;
+        if (Fade > 0.01)
+        {
+            N = Noise.SampleLevel(NoiseS, P * G.DetailScale * 0.125, 0);
+            N2 = Noise.SampleLevel(NoiseS, P * G.DetailScale * 0.41 + N.yzx * 0.35, 0);
+            Uvw += (N2.xyz - 0.5) * Fade * G.Voxel * 3.2 / G.Half;
+            const float Near = Fade * (1.0 - smoothstep(0.25, 1.0, T * G.Pixel * G.DetailScale * 45.0));
+            if (Near > 0.01)
+            {
+                const float4 N3 = Noise.SampleLevel(NoiseS, P * G.DetailScale * 1.7 + N2.zxy * 0.4, 0);
+                Uvw += (N3.xyz - 0.5) * Near * G.Voxel * 1.6 / G.Half;
+                N2.w += (N3.w - 0.5) * Near * 0.9;
+                N.w += (N3.x - 0.5) * Near * 1.2;
+            }
+        }
+        const float4 M = Main.SampleLevel(MainS, Uvw, 0);
+        if (M.r + M.g + M.b + M.a > 0.004)
+        {
+            const float Thread = exp(-70.0 * (N2.w - 0.5) * (N2.w - 0.5));
+            const float K = lerp(1.0, 0.5 + 0.6 * Thread + 0.5 * N.w, min(Fade * 1.4, 1.0));
+            const float Dust = GasUnlog(M.aaa, G.DustMax.xxx).x * G.Density * K;
+            const float3 E = GasUnlog(M.rgb, G.EmitMax);
+            const float3 Glow = (G.Palette0 * E.r + G.Palette1 * E.g + G.Palette2 * E.b) * K * G.Exposure;
+            const float3 Lit = GasUnlog(Light.SampleLevel(LightS, Uvw, 0).rgb, G.LightMax.xxx) * Dust * GAS_DUST_RGB * G.Scatter;
+            const float3 Ext = Dust * GAS_DUST_RGB, StepTr = exp(-Ext * Dt);
+            // Exact for a step of constant gas: light made inside it, partly dimmed by its own dust.
+            L += Tr * (Glow + Lit) * lerp(Dt.xxx, (1.0 - StepTr) / max(Ext, 1e-5), step(1e-4, Ext));
+            Tr *= StepTr;
+            if (max(Tr.r, max(Tr.g, Tr.b)) < 0.004) { Tr = 0.0; break; }
+        }
+        T += Dt;
+    }
+    return float4(L, 1.0 - dot(Tr, 1.0 / 3.0));
+}
