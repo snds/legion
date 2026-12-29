@@ -92,3 +92,41 @@ Only this one fast machine was measured. Stills of every object are in `docs/`.
 - Depth order and the position of the star cluster: [ESO, MUSE study](https://eso.org/public/news/eso1518/).
 - The idea of a baked volume with live filaments and per-star dimming came from studying Denys Bondartsov's
   nebula pages. No code or data from them is used here.
+
+## Unreal test (2026-12-29)
+
+The same `.gvol` files draw in Legion's Unreal 5.8 project on an M3 Max. The console command is
+`PlanetCompiler.GasVolumeSpike <file.gvol>` (options are in the header of `PlanetGasVolumeSpike.cpp`).
+It is a test, not the importer: it saves no asset, and the file format is still open.
+
+![Unreal left, web viewer right](docs/unreal/1-pillars-unreal-left-web-right.jpg)
+![A stand-in ship crossing the gas](docs/unreal/2-ship-and-lamps.jpg)
+
+Gas time is Unreal's translucency pass, 2880 x 1800, median of 302 frames, in the editor. The whole
+frame was 24.0 ms with no gas, so whole-frame numbers here say little about a finished game.
+
+| View | Gas, full resolution |
+|---|---|
+| Pillars | 28.5 ms (11.5 ms at 50% screen percentage) |
+| Planet-forming disk | 27.2 ms |
+| Supernova remnant | 58.7 ms |
+| Camera inside the Pillars | 60.4 ms |
+
+The web viewer's 7.4 ms draws the gas at half width and half height while moving, so compare it with 11.5, not 28.5.
+
+**Unreal's own Heterogeneous Volumes** (option `hv`) can draw the same textures, and Unreal lights then light
+the gas. It took 12.8 ms, or 17.8 ms with the gas shading itself, against 29.9 ms for our march in the same
+setup. It leaves out our fine detail and looks much softer. With the project's ray tracing on, the editor
+froze for about 20 minutes and was stopped; these runs had ray tracing off.
+
+**OpenVDB import** is compiled only for Windows and Linux in 5.8 (`SparseVolumeTexture.Build.cs`).
+
+Known faults:
+- Inside the gas, a faint straight line crosses the picture (`docs/unreal/3-inside-the-gas.jpg`). Cause not found yet.
+- Every object compiles its own shader, which can take over a minute. The importer should use material parameters.
+- Dust dims what is behind it but does not redden it, because Unreal's blend takes one opacity value.
+- Not tested: a moving camera, slower machines, a packaged build.
+
+What the importer's format should allow, before it is fixed: name what each channel means in the header, and
+make the light grid optional. Planet clouds need density and distance to the cloud's edge, and no baked
+starlight, because their sun moves.
